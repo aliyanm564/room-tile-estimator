@@ -6,6 +6,12 @@ walls and/or take photos, and get the square footage, boxes and cost per room pl
 can print or save as PDF. Projects are saved in the browser. See [CLAUDE.md](CLAUDE.md) for the roadmap
 and design decisions.
 
+**Where it's heading:** a platform where flooring companies manage their own catalog and prices, share
+a customer link, and receive quote requests. Customers add rooms with photos, get AI-measured sizes,
+pick a flooring option and request a quote. The **backend for this is in place** (Supabase database,
+login, storage, API routes, rate limits; see [Supabase setup](#supabase-setup)); the company dashboard
+and the customer screens come next. The app at `/` still works as before.
+
 ## How the estimate works
 
 Each room has two optional wall fields, **Longer wall (length)** and **Shorter wall (width)**, in feet
@@ -54,12 +60,82 @@ Optional: `ANTHROPIC_MODEL=claude-haiku-5-5` in `.env.local` switches the defaul
 `claude-sonnet-5-5`).
 
 The manual calculator works without a key. `npm test` never uses the key or calls the API.
+Photo analysis (`/api/estimate`) also needs the Supabase variables below, because it's rate-limited.
+
+## Supabase setup
+
+The database, logins and photo storage run on a hosted Supabase project (no local Supabase, no Docker).
+
+### 1. Environment variables (`.env.local`)
+
+| Variable | Browser? | Where to get it |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | safe | Dashboard → Project Settings → Data API (or **Connect**): `https://<ref>.supabase.co` |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | safe | Project Settings → API Keys → Publishable key (`sb_publishable_…`) |
+| `SUPABASE_SECRET_KEY` | **never** | API Keys → Secret keys (`sb_secret_…`). Bypasses all access rules. |
+| `ANTHROPIC_API_KEY` | **never** | see above |
+| `CRON_SECRET` | **never** | `openssl rand -hex 32` |
+| `APP_SIGNING_SECRET` | **never** | `openssl rand -hex 32` |
+| `SUPABASE_DEV_PROJECT_REF` | — | your dev project's ref (integration tests only) |
+| `RATE_LIMIT_*` | — | optional, see [.env.example](.env.example) |
+
+Only `NEXT_PUBLIC_*` values are sent to the browser. Never give a secret a `NEXT_PUBLIC_` name. Use the
+new-style keys (`sb_publishable_…`, `sb_secret_…`); long keys starting with `eyJ` are the legacy ones,
+which Supabase is retiring in 2027.
+
+### 2. Dashboard settings
+- **Authentication → Sign In / Providers → "Allow new users to sign up": off.** Accounts are invite-only
+  (created with `npm run user:create`). `supabase/config.jsonc` mirrors this, but only affects local dev.
+
+### 3. Migrations (Supabase CLI, installed as a dev dependency)
+
+```bash
+npx supabase login                          # once; opens the browser
+npx supabase link --project-ref <ref>       # once; asks for the database password (kept in the keychain)
+npm run db:push:dry                         # show which migrations would run
+npm run db:push                             # apply them (asks to confirm)
+npx supabase migration list --remote        # what's applied
+npm run db:types                            # optional: regenerate src/types/database.ts
+```
+
+Migrations live in `supabase/migrations/`. **Never edit a migration that has been pushed;** add a new
+one (`npx supabase migration new <name>`). Don't change the schema in the dashboard either: `db push`
+then fails with history errors.
+
+### 4. Create companies and users
+
+```bash
+npm run seed:demo -- --owner-email you@example.com   # "Demo Flooring Co." + 6 fictional products; safe to re-run
+npm run company:create -- --name "Acme Floors" --slug acme-floors [--waste 0.12] [--daily-limit 50] [--email …] [--phone …]
+npm run user:create -- --email owner@acme.example --company acme-floors [--role owner|staff]
+npm run admin:grant -- --email you@consulting.example   # read access to every company
+npm run photos:cleanup                                 # delete quote photos older than 30 days (also runs from a protected route)
+```
+
+New users get a generated password, printed **once**; send it securely. Company users log in at
+`/login`. For now `/company` is a placeholder showing the company name and product count.
+
+**Before a demo:** free Supabase projects pause after a week without activity. Open the dashboard (or
+run `npm run test:integration`) a little before the demo to wake it up.
+
+### 5. Integration tests
+
+```bash
+npm run test:integration
+```
+
+Runs against the dev project in `.env.local` and **refuses to run** unless the URL matches
+`SUPABASE_DEV_PROJECT_REF`. It creates throwaway companies and users (prefixed `it-`), deletes them
+afterwards (including leftovers from crashed runs), and never calls the Anthropic API. It checks
+company data isolation, that anonymous clients can't read tables, server-side quote totals, product
+checks, rate limits and photo cleanup.
 
 ## Run
 
 ```bash
 npm run dev      # http://localhost:3000
-npm test         # unit tests (Vitest), never calls the API
+npm test         # unit tests (Vitest), never calls the Anthropic API or Supabase
+npm run test:integration   # against the dev Supabase project (see above)
 npm run lint     # ESLint
 npm run build    # production build
 ```
@@ -106,10 +182,21 @@ committed.
 
 ### API
 
-`POST /api/estimate` with `multipart/form-data`: `images` (1–6 files), optional `roomName`, optional
-`knownMeasurement` as JSON (`{"valueFt": 14, "which": "longest"}`, where `which` is `longest`,
-`shortest` or `unknown`). Returns the same JSON as the CLI, or `{ "error": { "code", "message" } }`
-with a plain-language message.
+Errors are always `{ "error": { "code", "message" } }` with a plain-language message.
+
+- `POST /api/estimate` (the app at `/`), `multipart/form-data`: `images` (1–6 files), optional
+  `roomName`, optional `knownMeasurement` as JSON (`{"valueFt": 14, "which": "longest"}`, where `which`
+  is `longest`, `shortest` or `unknown`). Returns the same JSON as the CLI. Rate-limited per IP per hour
+  and in total per day (429 with `Retry-After`).
+- `GET /api/c/<slug>/catalog`: a company's name, logo, contact, waste % and active products with
+  prices. Unknown or inactive company → 404.
+- `POST /api/c/<slug>/analyze`: like `/api/estimate`, plus a per-company daily limit. Returns
+  `{ analysis, analysisToken }`; the token is sent back with the quote so the measurements can't be
+  edited in the browser.
+- `POST /api/c/<slug>/quotes` (JSON): contact details, photo consent, rooms, product. Totals are
+  recalculated on the server from current prices and saved as a snapshot. Returns an upload token.
+- `POST /api/c/<slug>/quotes/<id>/photos`: one room's photos per request, within 1 hour.
+- `GET|POST /api/admin/cleanup-photos` with `Authorization: Bearer <CRON_SECRET>`.
 
 ## Rebranding for a client
 
@@ -151,10 +238,17 @@ src/lib/images/      photo preprocessing (HEIC, rotation, metadata stripping, re
 src/lib/ai/          photo analysis: provider interface, Anthropic implementation, prompt, schema
 src/lib/estimate/    merging AI + measurements, API client
 src/lib/project/     projects/rooms model, browser storage, sample project
+src/lib/supabase/    Supabase clients (browser-safe, logged-in user, secret-key admin) + env checks
+src/lib/server/      server data layer, route handlers, signing, photo cleanup
+src/lib/quote/       quote schemas + server-side pricing
+src/lib/rate-limit/  rate-limit rules (counted in Postgres)
+supabase/migrations/ database schema, access rules (RLS), storage buckets
 src/components/      UI (screens in src/components/app/)
-src/app/             Next.js pages + API route (api/estimate)
+src/app/             Next.js pages (/, /login, /company) + API routes
+src/proxy.ts         refreshes login sessions for /login and /company
 src/types/           shared types
 scripts/analyze.ts   command-line photo analysis
+scripts/admin/       company/user/admin/seed/cleanup scripts
 eval/                accuracy evaluation harness
-tests/               Vitest tests (never call the real API)
+tests/               Vitest tests (never call the real API); tests/integration/ runs against Supabase
 ```

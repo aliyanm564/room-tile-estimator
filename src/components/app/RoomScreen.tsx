@@ -171,7 +171,7 @@ export default function RoomScreen({
               ))}
             </select>
             <span className="text-sm text-stone-600">
-              {formatNumber(product.sqftPerBox, 2)} sq ft per box ·{" "}
+              {product.sqftPerBox === null ? "Sold by the sq ft" : `${formatNumber(product.sqftPerBox, 2)} sq ft per box`} ·{" "}
               {units === "metric" ? `${formatCurrency(pricePerSqftToPerSqm(product.pricePerSqft))} / m²` : `${formatCurrency(product.pricePerSqft)} / sq ft`}
               {!product.verified && " (placeholder price)"}
             </span>

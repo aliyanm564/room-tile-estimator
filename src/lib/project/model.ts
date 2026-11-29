@@ -200,7 +200,7 @@ export interface HouseTotal {
   areaSqft: ResultRange | null;
   sqftNeeded: ResultRange | null;
   cost: ResultRange | null;
-  /** Boxes only add up per product. */
+  /** Boxes only add up per product (products sold by the sq ft have no boxes). */
   boxesByProduct: { productId: string; boxes: ResultRange }[];
   anyPlaceholderPrice: boolean;
   anyEstimated: boolean;
@@ -222,8 +222,10 @@ export function houseTotal(rooms: { productId: string; outcome: EstimateOutcome 
     area = area ? addRanges(area, r.areaSqft) : r.areaSqft;
     needed = needed ? addRanges(needed, r.sqftNeeded) : r.sqftNeeded;
     cost = cost ? addRanges(cost, r.cost) : r.cost;
-    const prev = boxes.get(productId);
-    boxes.set(productId, prev ? addRanges(prev, r.boxes) : r.boxes);
+    if (r.boxes) {
+      const prev = boxes.get(productId);
+      boxes.set(productId, prev ? addRanges(prev, r.boxes) : r.boxes);
+    }
     anyPlaceholder ||= r.priceSource === "placeholder";
     anyEstimated ||= r.isRange;
   }

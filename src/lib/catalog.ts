@@ -22,7 +22,7 @@ export const FlooringProductSchema = z
     plankWidthIn: positive,
     plankLengthIn: positive.nullable(),
     randomLengths: z.boolean(),
-    sqftPerBox: positive,
+    sqftPerBox: positive.nullable(),
     pricePerSqft: positive,
     currency: z.literal("CAD"),
     source: z.enum(["Home Depot", "Rona", "placeholder"]),

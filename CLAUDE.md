@@ -14,6 +14,13 @@ flooring is needed and what it will cost. Hardwood first; other flooring types l
 Estimates are for **budgeting**, but should be as accurate as possible. Show uncertainty honestly
 (ranges + confidence) instead of false precision. Runs locally for now (no deployment yet).
 
+**The product (decided 2026-11-29):** the consulting company (platform admins) signs up **flooring
+companies**. Companies (logged in) manage their own catalog and prices, share a customer link
+(`/c/<slug>`), and receive quote requests. **Customers** (no account) open the link, add rooms with
+photos and optional wall measurements, get AI-measured sizes, see that company's flooring options with
+total prices, pick one, and request a quote with their contact info. This replaces the Home Depot /
+Rona catalog idea. See "Platform" below.
+
 ## Stack
 - Next.js (App Router) + TypeScript, `src/` directory
 - Tailwind CSS
@@ -30,9 +37,9 @@ Estimates are for **budgeting**, but should be as accurate as possible. Show unc
    Zod. **All math is deterministic code in `src/lib/calc/`.** Never let the model do arithmetic,
    compute quantities, or guess prices.
 2. The AI provider sits behind **one interface: `src/lib/ai/provider.ts`**, so it can be swapped.
-3. **Prices come from a hand-maintained catalog**, `config/flooring-catalog.json`, sourced manually
-   from Home Depot Canada / Rona. **No scraping.** Placeholder entries are marked
-   `source: "placeholder"`, `verified: false`, and the UI must label them as such.
+3. **Prices come from each company's own catalog** (the `products` table). The original local app at
+   `/` still uses `config/flooring-catalog.json` (placeholder entries marked `source: "placeholder"`,
+   `verified: false`, labelled in the UI) until the customer UI replaces it. **No scraping.**
 4. **Manual user input always overrides** defaults and AI guesses.
 5. Config (`config/*.json`) is **validated with Zod at load** (`src/lib/catalog.ts`); bad config throws
    a clear error.
@@ -42,7 +49,8 @@ Estimates are for **budgeting**, but should be as accurate as possible. Show unc
   sq ft; convert at the edges.
 - **Hardwood is sold by the box.** Primary outputs: sq ft needed (with waste), boxes, cost.
   Cost = whole boxes purchased × price per sq ft. Plank count is approximate/secondary (null when the
-  product uses random lengths).
+  product uses random lengths). **`sqftPerBox: null` = sold by the sq ft** (e.g. carpet): no boxes, cost
+  = sq ft needed × price.
 - **Waste factor by layout** in `config/settings.json` (straight 10%, diagonal 15%, herringbone 15%).
 - **Uncertainty:** every dimension may be an exact number or a `{ low, high }` range. Calc returns
   low/high results. Phase 3 feeds AI uncertainty through this.
@@ -248,6 +256,102 @@ island subtracted). Keep it synthetic; never put a real home in it.
 `logoPath` (a file in `public/`, e.g. `"/logo.svg"`, or null). Applied as CSS variables `--brand` /
 `--brand-text` on `<html>` (layout.tsx) and used by buttons/accents. Rebrand per client without code.
 
+
+## Platform (Phase 6a: backend foundation, 2026-11-29)
+Supabase (hosted dev project; no local Supabase, no Docker). Phase 6a = database, auth, storage, server
+data layer, API routes, rate limits, scripts, tests. No company dashboard or customer UI yet; `/login`
+and a placeholder `/company` page prove auth + isolation end to end.
+
+### Decisions
+- Companies receive quote requests: contact info, rooms, measurements, chosen flooring, photos.
+- Products: material price per sq ft + optional installation price per sq ft; `sqft_per_box` optional
+  (null = sold by the sq ft). **One flooring choice per quote** (per-room choice is a later feature).
+- **Pricing** (`src/lib/quote/pricing.ts`, server-side only): each room's area comes from the existing
+  merge; total area × (1 + company waste %) → boxes rounded up **once on the quote total** (or exact sq
+  ft) × material price; **installation = floor area WITHOUT waste × install price**. Waste % is a company
+  setting; customers never see layout or waste options.
+- **Never trust the browser:** totals are recomputed at submission from the submitted rooms and the
+  product row in the database. AI analyses are **HMAC-signed** by `/api/c/<slug>/analyze` (over the exact
+  JSON, bound to the company); an edited or unsigned analysis is rejected. Typed wall measurements are
+  the customer's own claims.
+- **Snapshots:** a quote stores rooms (inputs, analysis, merged results), the product (incl. prices) and
+  totals as JSON at submission. Later catalog changes never alter submitted quotes.
+- **Photos:** stored only when a quote is submitted (with consent), EXIF/GPS-stripped and resized by the
+  existing preprocessing, **auto-deleted after 30 days** (`photos_delete_after`, set by a DB trigger).
+- Customers' in-progress rooms stay in their browser (localStorage); only submitted quotes reach the
+  server. AI and hosting costs are on our API key for now; pricing comes after the demo.
+
+### Data model (`supabase/migrations/`)
+- `companies` (slug unique + URL-safe, name, logo_path, contact email/phone, `waste_pct` default 0.10,
+  `daily_analysis_limit` default 50, active), `company_members` (user ↔ company, role owner/staff;
+  **one company per user**), `platform_admins`, `products` (company, name, type
+  hardwood/engineered/laminate/lvp/tile/carpet/other, size_label, sqft_per_box?, prices > 0, image,
+  active, sort_order), `quote_requests` (status new/contacted/closed, **photos_status**
+  none/uploading/complete/incomplete, contact (≥ 1 method, DB check), message, rooms/product/totals
+  JSON snapshots, `submission_id` unique for idempotency, consent timestamp required with photos,
+  photos_delete_after), `quote_photos` (quote, room index, position, storage path, deleted_at; company
+  id kept consistent with the quote by a composite FK), `analysis_log` (per-analysis cost per company;
+  no IPs). Rate-limit counters live in the non-exposed `private` schema.
+- **Migrations are append-only:** never edit one that has been pushed; fixes go in a new file. Workflow:
+  `npm run db:push:dry` → review → `npm run db:push`. Don't change the schema in the dashboard.
+
+### Row-level security (plain words)
+- RLS on every table; grants revoked and re-granted per role in the same migration as the policies.
+- **Anonymous (customers): no table access at all.** Everything customer-facing goes through our routes.
+- **Company members** read their own company, members, products, quotes, photos and usage. Owners and
+  staff manage products; members may change **only a quote's `status`** (column grant); **only owners**
+  edit company settings, and only name/logo/contact/waste % (slug, limits, active are admin-only).
+- **Platform admins** read everything; admin writes go through scripts (secret key).
+- Policy helpers (`private.my_company_ids()`, `is_owner()`, `is_platform_admin()`) are security
+  definer with an empty search_path, in the non-exposed `private` schema.
+- Storage: `quote-photos` is **private**; members can read (and so create signed URLs for) only files
+  under their company folder (`<company_id>/<quote_id>/<room>-<n>.jpg`); only our server writes.
+  `public-assets` is public-read (logos, product images), members write only their own folder, no
+  listing.
+
+### Keys: which is used where
+- **Publishable key** (`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, browser-safe, RLS applies): the login
+  flow and `/company`, as the logged-in user (`src/lib/supabase/server.ts`, cookies via `@supabase/ssr`).
+- **Secret key** (`SUPABASE_SECRET_KEY`, bypasses RLS): only `src/lib/supabase/admin.ts` (marked
+  `import "server-only"`, so a Client Component import fails `next build`; verified), the customer
+  routes' data layer (`src/lib/server/repo.ts`), scripts and integration tests (`admin-core.ts`).
+  `tests/server/secret-guard.test.ts` walks every `"use client"` file's imports to catch leaks.
+- Use the new key types only (`sb_publishable_…` / `sb_secret_…`); legacy `anon`/`service_role` JWT
+  keys are deprecated in early 2027.
+- Auth: email + password, **invite-only** (signups off in the dashboard; `supabase/config.jsonc`
+  mirrors it). Server code verifies sessions with `auth.getClaims()`, never `getSession()`.
+  `src/proxy.ts` (Next 16's renamed middleware) refreshes sessions for `/login` and `/company` only.
+  Pages that read the session call `await connection()` inside `<Suspense>` (Cache Components).
+
+### Rate limits (`src/lib/rate-limit/`, counted atomically in Postgres)
+- Analyses: **20 per IP per hour**, **per company per day** (`companies.daily_analysis_limit`, default
+  50), **100 per day in total** (`RATE_LIMIT_GLOBAL_ANALYSES_PER_DAY`; our API key). Quotes: **5 per IP
+  per hour**. `/api/estimate` (the app at `/`) has the per-IP and global limits.
+- Fixed UTC windows. `consume_rate_limits()` is all-or-nothing (a request blocked by one bucket isn't
+  counted in the others). Counted **before** the AI call; failed AI attempts still count (cost spent).
+  Invalid uploads are rejected before counting. 429 + `Retry-After` + a plain message.
+- IPs are stored only as salted hashes (first `x-forwarded-for` entry; **verify for the chosen host in
+  the deployment phase**).
+
+### Quote flow + photo retention
+1. `POST /api/c/<slug>/quotes` (JSON) creates the quote and returns a short-lived upload token.
+2. `POST /api/c/<slug>/quotes/<id>/photos`: **one room per request** (keeps requests under host body
+   limits, ~4.5MB on Vercel), within **1 hour**. When all arrive → `photos_status = complete`.
+3. Cleanup (`src/lib/server/cleanup.ts`): uploads unfinished after 1 hour → `incomplete` ("some photos
+   missing"; the quote stays valid); photos past `photos_delete_after` → removed **through the Storage
+   API** (never SQL) and marked `deleted_at`; old rate-limit rows purged. Runs via
+   `npm run photos:cleanup` or `GET|POST /api/admin/cleanup-photos` with `Authorization: Bearer
+   CRON_SECRET`. **Scheduling is not wired up yet: do it in the hosting phase** (e.g. daily cron).
+- Honeypot field `website` on quote submission: filled → fake success, nothing stored.
+
+### Testing
+- `npm test` (unit): in-memory fake repo (`tests/helpers/fake-repo.ts`) + handlers; Supabase env points
+  at a closed port. Never touches Supabase or Anthropic.
+- `npm run test:integration` (`tests/integration/`): real dev project; refuses to run unless the URL
+  matches `SUPABASE_DEV_PROJECT_REF`; creates `it-*` companies/users and sweeps them (also leftovers);
+  uses its own rate-limit bucket prefix so tests never use up the real daily limits; fake analyzer.
+- **Supabase free projects pause after a week of inactivity: wake the project before demos.**
+
 ## Phases
 1. Scaffold + manual calculator + unit tests ✅
 2. API route: room photos → Claude vision → validated JSON (dimensions, confidence, scale reference) ✅
@@ -255,10 +359,23 @@ island subtracted). Keep it synthetic; never put a real home in it.
 4. Accuracy eval against test photos with known dimensions: **4a done** (harness + prompt v3 + first
    run on 1 room; v3 is now the default). Next: 5–10 more test rooms measured with the protocol above.
 5. Product UI: project → rooms flow, guided photo checklist, closets editor, demo, print ✅
-6. **Deployment** ← NEXT
+6. Platform: **6a backend foundation ✅** (Supabase schema/RLS/storage, auth, customer API routes, rate
+   limits, scripts, tests). **6b company dashboard ← NEXT** (catalog + prices, quote requests, signed
+   photo URLs, settings). 6c customer UI on `/c/<slug>` (rooms, analyze, options, submit).
+7. Deployment (hosting, verify client IP header, schedule photo cleanup, production Supabase project)
 
 ## Layout
-- `config/` — `flooring-catalog.json`, `settings.json`, `branding.json` (hand-edited)
+- `config/` — `flooring-catalog.json`, `settings.json`, `branding.json` (hand-edited; catalog used by the app at `/` only)
+- `supabase/` — `migrations/` (append-only), `config.jsonc` (local-only settings)
+- `src/lib/supabase/` — `env.ts` (Zod env), `server.ts` (user session, RLS), `admin.ts` (secret key,
+  server-only) / `admin-core.ts` (scripts/tests), `proxy.ts` (session refresh); `src/proxy.ts`
+- `src/lib/server/` — `repo.ts` (data layer interface + Supabase impl), `deps.ts`, `handlers/` (catalog,
+  analyze, quotes, cleanup), `analysis-form.ts`, `signing.ts` (HMAC, IP hash), `cleanup.ts`, `http.ts`
+- `src/lib/quote/` — `schema.ts` (Zod for products, companies, submissions), `pricing.ts`
+- `src/lib/rate-limit/` — `limits.ts` (pure), `consume.ts` (Postgres RPC)
+- `src/app/api/c/[slug]/…` — catalog, analyze, quotes, quotes/[id]/photos; `src/app/api/admin/cleanup-photos`;
+  `src/app/login`, `src/app/company` (placeholder)
+- `scripts/admin/` — create-company, create-user, grant-admin, seed-demo, cleanup-photos
 - `src/lib/catalog.ts` — loads + Zod-validates config
 - `src/lib/calc/` — pure functions: `units.ts`, `range.ts`, `area.ts`, `flooring.ts`, `cost.ts`, `estimate.ts`
 - `src/lib/format.ts` — display rounding
@@ -286,7 +403,10 @@ island subtracted). Keep it synthetic; never put a real home in it.
 - Calc = small **pure** functions: no React, no I/O, no `Date.now()`.
 - **Every calc change gets tests.** Run `npm test`, `npm run lint`, `npm run build` before calling work done.
 - Validate at boundaries (config load, user input, AI output) with Zod; trust types inside.
-- Don't invent real SKUs, URLs, or prices.
+- Don't invent real SKUs, URLs, or prices. Demo products are clearly fictional.
+- The Supabase secret key is server-only (see "Keys"); every customer-facing input is Zod-validated in
+  the route, and every route error is `{ error: { code, message } }` with a plain message (and a client
+  message in `API_ERROR_MESSAGES`, enforced by a test).
 - Inputs: never derive math from display text, and never rewrite an input's text while the user is
   typing. Tap targets ≥ 44px.
 - Phone testing in dev relies on `allowedDevOrigins` in `next.config.ts` (LAN hosts are blocked by

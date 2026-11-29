@@ -9,10 +9,24 @@ describe("estimateRoom", () => {
     const r = estimateRoom(room({ sections: [{ length: 12, width: 10 }] }), product, settings);
     expect(r.areaSqft.low).toBe(120);
     expect(r.sqftNeeded.low).toBeCloseTo(132, 10);
-    expect(r.boxes.low).toBe(7); // 132 / 20 = 6.6 → 7
+    expect(r.boxes!.low).toBe(7); // 132 / 20 = 6.6 → 7
     expect(r.purchasedSqft.low).toBe(140);
     expect(r.cost.low).toBe(700); // pay for whole boxes: 140 × $5
     expect(r.isRange).toBe(false);
+  });
+
+  it("sold by the sq ft (no box size): no boxes, buy exactly what's needed", () => {
+    const perSqft = { ...product, sqftPerBox: null };
+    const r = estimateRoom(room({ sections: [{ length: 12, width: 10 }] }), perSqft, settings);
+    expect(r.boxes).toBeNull();
+    expect(r.sqftNeeded.likely).toBeCloseTo(132, 10);
+    expect(r.purchasedSqft).toEqual(r.sqftNeeded); // no rounding up to a whole box
+    expect(r.cost.likely).toBeCloseTo(660, 10); // 132 × $5, vs $700 for 7 boxes of 20 sq ft
+
+    // Ranges flow through unchanged.
+    const ranged = estimateRoom(room({ sections: [{ length: { low: 11, high: 13 }, width: 10 }] }), perSqft, settings);
+    expect(ranged.cost.low).toBeCloseTo(110 * 1.1 * 5, 10);
+    expect(ranged.cost.high).toBeCloseTo(130 * 1.1 * 5, 10);
   });
 
   it.each([
@@ -39,7 +53,7 @@ describe("estimateRoom", () => {
     );
     expect(r.grossAreaSqft.low).toBe(228);
     expect(r.areaSqft.low).toBe(210);
-    expect(r.boxes.low).toBe(12); // 231 / 20 = 11.55 → 12
+    expect(r.boxes!.low).toBe(12); // 231 / 20 = 11.55 → 12
   });
 
   it("metric input matches the equivalent imperial result", () => {
@@ -67,9 +81,9 @@ describe("estimateRoom", () => {
     );
     expect(r.isRange).toBe(true);
     for (const key of ["areaSqft", "sqftNeeded", "boxes", "purchasedSqft", "cost"] as const) {
-      expect(r[key].low).toBeLessThanOrEqual(r[key].high);
+      expect(r[key]!.low).toBeLessThanOrEqual(r[key]!.high);
     }
-    expect(r.boxes.low).toBeLessThan(r.boxes.high);
+    expect(r.boxes!.low).toBeLessThan(r.boxes!.high);
     expect(r.approxPlanks!.low).toBeLessThanOrEqual(r.approxPlanks!.high);
   });
 

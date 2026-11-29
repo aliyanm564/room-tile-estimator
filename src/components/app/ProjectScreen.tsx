@@ -153,7 +153,8 @@ export default function ProjectScreen({ project, products, settings }: { project
                       <div className="shrink-0 text-right">
                         <p className="text-lg font-bold tabular-nums">{formatCurrency(r.cost.likely)}</p>
                         <p className="text-xs text-stone-500 tabular-nums">
-                          {area(r.sqftNeeded.likely, units)} · {r.boxes.likely} box{r.boxes.likely === 1 ? "" : "es"}
+                          {area(r.sqftNeeded.likely, units)}
+                          {r.boxes && ` · ${r.boxes.likely} box${r.boxes.likely === 1 ? "" : "es"}`}
                         </p>
                       </div>
                     )}

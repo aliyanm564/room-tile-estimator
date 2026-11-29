@@ -272,7 +272,7 @@ describe("areas, warnings and ranges", () => {
     for (const walls of [NO_WALLS, { longerFt: 13, shorterFt: null }, { longerFt: null, shorterFt: 9 }]) {
       const res = ok(est(a, walls)).result;
       for (const k of ["areaSqft", "sqftNeeded", "boxes", "purchasedSqft", "cost"] as const) {
-        expect(ordered(res[k]), `${k} with ${JSON.stringify(walls)}`).toBe(true);
+        expect(ordered(res[k]!), `${k} with ${JSON.stringify(walls)}`).toBe(true);
       }
     }
   });

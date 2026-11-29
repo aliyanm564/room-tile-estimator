@@ -33,11 +33,11 @@ describe("likely values", () => {
     // likely area = 12×10 + 3×2.5 − 5×2 = 117.5
     expect(r.areaSqft.likely).toBeCloseTo(117.5, 10);
     expect(r.sqftNeeded.likely).toBeCloseTo(129.25, 10);
-    expect(r.boxes.likely).toBe(7); // ceil(129.25 / 20)
+    expect(r.boxes!.likely).toBe(7); // ceil(129.25 / 20)
     expect(r.purchasedSqft.likely).toBe(140);
     expect(r.cost.likely).toBe(700);
     for (const k of ["grossAreaSqft", "obstacleAreaSqft", "areaSqft", "sqftNeeded", "boxes", "purchasedSqft", "cost"] as const) {
-      expect(ordered(r[k]), k).toBe(true);
+      expect(ordered(r[k]!), k).toBe(true);
     }
     expect(ordered(r.approxPlanks!)).toBe(true);
   });

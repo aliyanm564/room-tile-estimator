@@ -26,7 +26,7 @@ const feetOrNull = num.positive().nullable();
 const range = z.object({ low: num, likely: num, high: num });
 const dims = { lengthFt: range, widthFt: range };
 
-const AnalysisSchema = z
+export const AnalysisSchema = z
   .object({
     usable: z.boolean(),
     issues: z.array(z.object({ code: z.enum(ISSUE_CODES), message: z.string(), photoIndex: num.nullable(), source: z.enum(["model", "app"]) })),

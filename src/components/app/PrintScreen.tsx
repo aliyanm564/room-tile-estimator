@@ -94,7 +94,7 @@ export default function PrintScreen({
                     </div>
                   </td>
                   <td className="py-2 pr-3 text-right tabular-nums">{area(r.sqftNeeded.likely, units)}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums">{r.boxes.likely}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{r.boxes ? r.boxes.likely : "by sq ft"}</td>
                   <td className="py-2 text-right tabular-nums">
                     <span className="font-semibold">{formatCurrency(r.cost.likely)}</span>
                     {r.isRange && <div className="text-xs text-stone-500">{formatCostRange(r.cost)}</div>}

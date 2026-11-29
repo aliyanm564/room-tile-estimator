@@ -25,7 +25,7 @@ export function resolvePrice(
   };
 }
 
-/** You pay for whole boxes: cost = purchasedSqft × pricePerSqft. */
+/** cost = purchasedSqft × pricePerSqft (whole boxes when sold by the box). */
 export function materialCost(purchasedSqft: Range, pricePerSqft: number): ResultRange {
   return mapRange(purchasedSqft, (s) => s * pricePerSqft);
 }

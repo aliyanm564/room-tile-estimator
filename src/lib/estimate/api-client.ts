@@ -29,6 +29,21 @@ export const API_ERROR_MESSAGES: Record<string, string> = {
   invalid_output: "The photo analyzer returned a result we couldn't use. Please try again.",
   refused: "The photo analyzer couldn't process these photos. Try different photos of the room.",
   internal_error: "Something went wrong on our side. Please try again.",
+  // company links and quote requests
+  company_not_found: "We couldn't find this flooring company. Please check the link you were given.",
+  invalid_quote: "Some of the quote details are missing or invalid. Please check the form and try again.",
+  product_unavailable: "That flooring option is no longer available. Please choose another one.",
+  analysis_invalid: "A room's photo measurement couldn't be verified. Please measure that room again.",
+  room_incomplete: "A room needs photos or measurements before you can request a quote.",
+  quote_not_found: "We couldn't find this quote request.",
+  upload_expired: "The time to add photos to this quote has passed. The company has your quote without these photos.",
+  upload_forbidden: "This photo upload isn't allowed. Please reload the page and try again.",
+  invalid_room: "This room doesn't have photos to upload.",
+  photo_count_mismatch: "The number of photos didn't match. Please try again.",
+  // admin / server setup
+  not_configured: "This feature isn't set up on the server yet.",
+  unauthorized: "Not allowed.",
+  cleanup_failed: "Cleanup failed; see the server log.",
   // client-side only
   network_error: "Couldn't reach the server. Check your internet connection and try again.",
   client_timeout: "Analyzing the photos took too long. Please try again, maybe with fewer photos.",
