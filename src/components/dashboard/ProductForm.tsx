@@ -5,7 +5,7 @@ import { useState } from "react";
 import { saveProductAction } from "@/app/company/actions";
 import { isDirty, parseProductForm, type FieldErrors, type ProductField, type ProductFormValues } from "@/lib/dashboard/forms";
 import { PRODUCT_TYPES, PRODUCT_TYPE_LABELS } from "@/lib/quote/schema";
-import { PrimaryButton } from "../app/ui";
+import { PrimaryButton } from "../common/ui";
 import { FormMessage, TextField, Toggle } from "./fields";
 import ImageField, { imageChangeArg, uploadAsset, type ImageChange } from "./ImageField";
 import { useUnsavedGuard } from "./useUnsavedGuard";

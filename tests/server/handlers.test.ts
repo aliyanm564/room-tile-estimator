@@ -88,7 +88,13 @@ describe("POST quote", () => {
     expect(q.product).toMatchObject({ id: PRODUCT_A, materialPricePerSqft: 5, installPricePerSqft: 3 });
     // 12 × 10 = 120 sq ft; +10% = 132 → 7 boxes of 20 = 140 sq ft × $5 = $700; install 120 × $3 = $360.
     expect(q.totals).toMatchObject({ materialCost: { likely: 700 }, installCost: { likely: 360 }, totalCost: { likely: 1060 }, boxes: { likely: 7 } });
-    expect(res.body).toEqual({ quoteId: q.id, uploadToken: null, uploadExpiresAt: null, roomsAwaitingPhotos: [] });
+    expect(res.body).toEqual({
+      quoteId: q.id,
+      summary: { roomCount: 1, areaSqft: { low: 120, likely: 120, high: 120 }, totalCost: { low: 1060, likely: 1060, high: 1060 }, productName: "Test Oak", isSample: false },
+      uploadToken: null,
+      uploadExpiresAt: null,
+      roomsAwaitingPhotos: [],
+    });
   });
 
   it("later catalog price changes never alter a submitted quote", async () => {

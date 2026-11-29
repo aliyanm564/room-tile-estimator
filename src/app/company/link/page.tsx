@@ -28,8 +28,8 @@ async function LinkPanel() {
     <>
       <section className="rounded-2xl bg-white p-4 ring-1 ring-stone-200 sm:p-5">
         <p className="mb-4 text-base text-stone-700">
-          Share this link with customers: on your website, in emails and texts, or as a QR code. With it, customers will be able to add their rooms with photos,
-          get the sizes measured, see your flooring options with total prices, and send you a quote request.
+          Share this link on your website, in emails and texts, or as a QR code. Customers add their rooms with photos, get the sizes measured, see your
+          flooring with total prices, and send you a quote request.
         </p>
         <CustomerLinkPanel url={url} slug={ctx.company.slug} />
       </section>

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { saveCompanyAction } from "@/app/company/actions";
 import { isDirty, parseCompanyForm, type CompanyField, type CompanyFormValues, type FieldErrors } from "@/lib/dashboard/forms";
-import { PrimaryButton } from "../app/ui";
+import { PrimaryButton } from "../common/ui";
 import { FormMessage, TextField } from "./fields";
 import ImageField, { imageChangeArg, uploadAsset, type ImageChange } from "./ImageField";
 import { useUnsavedGuard } from "./useUnsavedGuard";

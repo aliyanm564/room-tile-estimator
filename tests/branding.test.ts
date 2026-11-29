@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { ConfigError, brandTextColor, loadConfig, parseBranding } from "@/lib/catalog";
+import { ConfigError, brandTextColor, loadBranding, parseBranding } from "@/lib/branding";
 
 describe("branding config", () => {
   it("the shipped config/branding.json is valid", () => {
-    expect(loadConfig().branding).toMatchObject({ appName: "Flooring Estimator", logoPath: null });
+    expect(loadBranding()).toMatchObject({ appName: "Flooring Estimator", logoPath: null });
   });
 
   it("accepts a client's branding with a logo in public/", () => {

@@ -1,44 +1,35 @@
-
 # Flooring Estimator
 
-A tool for construction managers to estimate how much flooring a room needs and what it will cost. Estimates are for budgeting. Create a project for each house, add its rooms one by one, measure the
-walls and/or take photos, and get the square footage, boxes and cost per room plus a house total you
-can print or save as PDF. Projects are saved in the browser. See [CLAUDE.md](CLAUDE.md) for the roadmap
-and design decisions.
+A platform for flooring companies. Each company manages its own flooring catalog and prices in a
+dashboard and shares a customer link. Customers open the link, add their rooms with photos and/or wall
+measurements, get the sizes measured by AI, see the company's flooring options with total prices, and
+send a quote request. See [CLAUDE.md](CLAUDE.md) for the design decisions and roadmap.
 
-**Where it's heading:** a platform where flooring companies manage their own catalog and prices, share
-a customer link, and receive quote requests. Customers add rooms with photos, get AI-measured sizes,
-pick a flooring option and request a quote. The **backend for this is in place** (Supabase database,
-login, storage, API routes, rate limits; see [Supabase setup](#supabase-setup)); the company dashboard
-and the customer screens come next. The app at `/` still works as before. **The company dashboard is
-in place** at `/login` → `/company` (quotes inbox, flooring catalog and prices, settings, customer link
-with QR code); see [Demo company login](#demo-company-login).
+- `/` — landing page: **Company login** and a link to the demo company's customer page.
+- `/c/<slug>` — the customer flow (no account). See [Run the customer flow](#run-the-customer-flow-locally).
+- `/login` → `/company` — the company dashboard. See [Demo company login](#demo-company-login).
 
-## How the estimate works
+## How the estimate works (customer page)
 
-Each room has two optional wall fields, **Longer wall (length)** and **Shorter wall (width)**, in feet
-+ inches or metres. Measure **wall to wall, not including closets** (closets are listed separately,
-because flooring normally goes into closets).
+Each room needs **photos or both walls**. Walls ("Longer wall (length)", "Shorter wall (width)") are
+optional and measured **wall to wall, not including closets** (closets are added separately).
 
-| You enter | What happens | Costs an AI call? |
+| The customer enters | What happens | AI call? |
 |---|---|---|
-| Both walls | The estimate appears instantly from your measurements. No photos needed. | **No** |
-| One wall + photos | The photos are analyzed with your wall as a "ruler"; the AI re-measures the other wall. Your wall is used exactly. | Yes, one |
+| Both walls | Sized instantly from the measurements. | **No** |
+| One wall + photos | The photos are analyzed with the wall as a "ruler"; the AI measures the other wall. | Yes, one |
 | Photos only | The AI estimates both walls from reference objects (doors, outlets, furniture). | Yes, one |
-| One wall, no photos | Add photos (or the second wall). | — |
 
-- After a result, editing a wall updates everything instantly, **without** a new AI call. If you add a
-  wall measurement after a photo-only result, it's applied right away, and a **Re-analyze with this
-  measurement** button lets the AI re-measure the other wall with it (one more call; usually more
-  accurate than the first guess).
-- Each dimension is marked **measured** or **estimated**. Estimated values show a range; the cost shows
-  the likely amount plus a rounded range.
-- One measured wall makes photo estimates much more accurate. Both walls make them exact.
-- **Closets and built-ins:** closets and built-ins (islands, vanities) found in the photos are listed on
-  the room screen. Edit a size (it becomes exact, "measured"), remove one, or **Add closet** yourself.
-  Both walls + your closets give a fully measured estimate with no photos at all.
-- Photos are shrunk in the browser before upload when possible, and are **never saved**: after a reload,
-  a room keeps its analysis and result, but you'll need to re-add photos to re-analyze.
+- **Analyze** measures the rooms that need it, one at a time. Changing a room's photos or walls marks it
+  for re-measuring. If the AI can't use the photos, the room shows what to fix.
+- On the results screen each room shows its size with a **measured** or **estimated** tag. **Adjust**
+  lets the customer correct walls and closets; that recalculates instantly with no AI call.
+- Each flooring option shows "About $X" for the whole home (material plus installation, if the company
+  offers it). Tapping one shows the breakdown with ranges. The company's waste % is included.
+- The server recalculates every price when the quote is sent; the browser never sends prices.
+- Rooms, measurements and photos stay in the customer's browser (photos in IndexedDB) until they send
+  the request; then they're cleared. Photos are kept by the company for 30 days, with the customer's
+  consent.
 
 ## Setup
 
@@ -61,8 +52,7 @@ cp .env.example .env.local
 Optional: `ANTHROPIC_MODEL=claude-haiku-5-5` in `.env.local` switches the default model (default is
 `claude-sonnet-5-5`).
 
-The manual calculator works without a key. `npm test` never uses the key or calls the API.
-Photo analysis (`/api/estimate`) also needs the Supabase variables below, because it's rate-limited.
+`npm test` never uses the key or calls the API. Both-walls rooms work without a key; photo rooms need it.
 
 ## Supabase setup
 
@@ -153,6 +143,22 @@ afterwards (including leftovers from crashed runs), and never calls the Anthropi
 company data isolation, that anonymous clients can't read tables, server-side quote totals, product
 checks, rate limits and photo cleanup.
 
+## Run the customer flow locally
+
+1. Supabase set up and seeded (above): `npm run seed:demo`.
+2. `npm run dev` (or `npm run build && npm start`), open **http://localhost:3000/c/demo-flooring**.
+3. **Add room** → pick a name → add photos and/or walls → **Done**. Repeat for more rooms.
+4. **Analyze** (photo rooms call the AI: a few cents each, on your API key, rate-limited) → choose a
+   flooring → **Request a quote** → the confirmation. The quote appears in the dashboard inbox.
+
+**Demo without photos or AI costs:** on the demo company's page (slug in `DEMO_COMPANY_SLUG`, default
+`demo-flooring`), tap **Try with a sample home** while the room list is empty. It loads 3 fictional
+rooms already measured, so you can go straight to prices and send a quote. Those quotes are marked
+**Sample** in the company's inbox.
+
+**On a phone:** see [Testing on your phone](#testing-on-your-phone), then open `http://<Mac IP>:3000/c/demo-flooring`.
+Photos taken with the 0.5x camera make rooms look bigger; the Tips button explains how to take them.
+
 ## Run
 
 ```bash
@@ -207,17 +213,17 @@ committed.
 
 Errors are always `{ "error": { "code", "message" } }` with a plain-language message.
 
-- `POST /api/estimate` (the app at `/`), `multipart/form-data`: `images` (1–6 files), optional
-  `roomName`, optional `knownMeasurement` as JSON (`{"valueFt": 14, "which": "longest"}`, where `which`
-  is `longest`, `shortest` or `unknown`). Returns the same JSON as the CLI. Rate-limited per IP per hour
-  and in total per day (429 with `Retry-After`).
 - `GET /api/c/<slug>/catalog`: a company's name, logo, contact, waste % and active products with
   prices. Unknown or inactive company → 404.
-- `POST /api/c/<slug>/analyze`: like `/api/estimate`, plus a per-company daily limit. Returns
-  `{ analysis, analysisToken }`; the token is sent back with the quote so the measurements can't be
-  edited in the browser.
+- `POST /api/c/<slug>/analyze`, `multipart/form-data`: `images` (1–6 files), optional `roomName`,
+  optional `knownMeasurement` as JSON (`{"valueFt": 14, "which": "longest"}`), optional `lensHints`.
+  Rate-limited per IP per hour, per company per day and in total per day (429 with `Retry-After`).
+  Returns `{ analysis, analysisToken }`; the token is sent back with the quote so the measurements
+  can't be edited in the browser.
+- `GET /api/c/<slug>/sample-home`: the demo company's sample rooms (signed); 404 for any other company.
 - `POST /api/c/<slug>/quotes` (JSON): contact details, photo consent, rooms, product. Totals are
-  recalculated on the server from current prices and saved as a snapshot. Returns an upload token.
+  recalculated on the server from current prices and saved as a snapshot. Returns the saved `summary`
+  and an upload token.
 - `POST /api/c/<slug>/quotes/<id>/photos`: one room's photos per request, within 1 hour.
 - `GET|POST /api/admin/cleanup-photos` with `Authorization: Bearer <CRON_SECRET>`.
 
@@ -244,38 +250,37 @@ Edit [`config/branding.json`](config/branding.json); no code changes:
 - The file is checked at startup; a typo gives a clear error naming the field. Restart `npm run dev`
   after editing.
 
-## Resetting local data
+## Resetting a customer's draft
 
-Projects live in this browser's local storage (key `flooring-estimator`), separately on each device
-and browser.
-- **In the app:** on the Projects screen, **Delete all saved data** (asks to confirm).
-- **By hand:** browser DevTools → Application → Local Storage → delete `flooring-estimator`.
-- If saved data is ever unreadable, the app starts fresh, shows a message, and keeps a copy under
-  `flooring-estimator:backup:<date>`.
+A customer's rooms are kept per company in that browser: localStorage key `flooring-quote:<slug>` and
+the IndexedDB database `flooring-quote` (photos).
+- **On the page:** **Start over** on the rooms screen (asks to confirm). Sending a request also clears it.
+- **By hand:** browser DevTools → Application → Local Storage / IndexedDB.
+- If saved data is ever unreadable, the page starts fresh with a short message and keeps a copy under
+  `flooring-quote:<slug>:backup:<time>`.
 
 ## Project layout
 
 ```
-config/              catalog, settings, branding (hand-edited JSON)
-src/lib/calc/        all estimate math (pure functions, fully tested)
-src/lib/catalog.ts   loads + validates config
-src/lib/format.ts    display rounding/formatting
-src/lib/images/      photo preprocessing (HEIC, rotation, metadata stripping, resizing, lens detection)
-src/lib/ai/          photo analysis: provider interface, Anthropic implementation, prompt, schema
-src/lib/estimate/    merging AI + measurements, API client
-src/lib/project/     projects/rooms model, browser storage, sample project
-src/lib/supabase/    Supabase clients (browser-safe, logged-in user, secret-key admin) + env checks
-src/lib/server/      server data layer, route handlers, signing, photo cleanup
-src/lib/quote/       quote schemas + server-side pricing
-src/lib/rate-limit/  rate-limit rules (counted in Postgres)
-supabase/migrations/ database schema, access rules (RLS), storage buckets
-src/components/      UI (screens in src/components/app/)
-src/app/             Next.js pages (/, /login, /company/*, /c/<slug>) + API routes
-src/lib/dashboard/   company dashboard: data layer (user's session), forms, display, images, QR
-src/proxy.ts         refreshes login sessions for /login and /company
-src/types/           shared types
-scripts/analyze.ts   command-line photo analysis
-scripts/admin/       company/user/admin/seed/cleanup scripts
-eval/                accuracy evaluation harness
-tests/               Vitest tests (never call the real API); tests/integration/ runs against Supabase
+config/branding.json   app name, colour, logo (validated in src/lib/branding.ts)
+src/lib/calc/          all estimate math (pure functions, fully tested)
+src/lib/format.ts      display rounding/formatting
+src/lib/images/        photo preprocessing (server) + in-browser shrinking and lens hints
+src/lib/ai/            photo analysis: provider interface, Anthropic implementation, prompt, schemas
+src/lib/estimate/      merging AI + measurements, browser API client
+src/lib/customer/      customer flow: draft storage, rules, photo store (IndexedDB), on-screen pricing
+src/lib/quote/         quote schemas, server-side pricing, demo catalog, sample quotes, sample home
+src/lib/dashboard/     company dashboard: data layer (user's session), forms, display, images, QR
+src/lib/supabase/      Supabase clients (browser, logged-in user, secret-key admin) + env checks
+src/lib/server/        server data layer, route handlers, signing, photo cleanup
+src/lib/rate-limit/    rate-limit rules (counted in Postgres)
+supabase/migrations/   database schema, access rules (RLS), storage buckets
+src/components/        customer/ (customer flow), dashboard/, common/ (UI kit, closets editor)
+src/app/               pages (/, /login, /company/*, /c/<slug>) + API routes (/api/c/<slug>/*)
+src/proxy.ts           refreshes login sessions for /login and /company
+src/types/             shared calc types
+scripts/analyze.ts     command-line photo analysis
+scripts/admin/         company/user/admin/seed/cleanup scripts (+ sample-photos/)
+eval/                  accuracy evaluation harness (npm run eval; --dry-run makes no API calls)
+tests/                 Vitest unit tests; tests/integration/ runs against the dev Supabase project
 ```

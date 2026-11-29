@@ -11,11 +11,13 @@ const photo = (lensHint: PreparedPhoto["lensHint"] = null): PreparedPhoto => ({
   shrunk: !!lensHint,
 });
 
+const OK = { analysis: { meta: {}, usable: true }, analysisToken: { json: "{}", signature: "sig" } };
+
 const respond = (status: number, body: unknown, raw = false) =>
   vi.fn<Transport>().mockResolvedValue({ status, text: raw ? String(body) : JSON.stringify(body) });
 
 async function failure(transport: Transport) {
-  const err = await requestAnalysis([photo()], undefined, { transport }).catch((e) => e);
+  const err = await requestAnalysis("acme-floors", [photo()], undefined, { transport }).catch((e) => e);
   expect(err).toBeInstanceOf(EstimateApiError);
   return err as EstimateApiError;
 }
@@ -28,19 +30,19 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe("requestAnalysis", () => {
-  it("posts photos, known measurement and lens hints as multipart to /api/estimate", async () => {
-    const t = respond(200, { meta: {}, usable: true });
-    await requestAnalysis([photo({ focalLength35mm: 13, lensModel: "back ultra wide camera" }), photo()], { valueFt: 12.47, which: "longest" }, { transport: t });
+  it("posts photos, known measurement and lens hints as multipart to the company's analyze route", async () => {
+    const t = respond(200, OK);
+    await requestAnalysis("acme-floors", [photo({ focalLength35mm: 13, lensModel: "back ultra wide camera" }), photo()], { valueFt: 12.47, which: "longest" }, { transport: t });
     const [url, form] = t.mock.calls[0];
-    expect(url).toBe("/api/estimate");
+    expect(url).toBe("/api/c/acme-floors/analyze");
     expect(form.getAll("images")).toHaveLength(2);
     expect(JSON.parse(String(form.get("knownMeasurement")))).toEqual({ valueFt: 12.47, which: "longest" });
     expect(JSON.parse(String(form.get("lensHints")))).toEqual([{ focalLength35mm: 13, lensModel: "back ultra wide camera" }, null]);
   });
 
   it("omits lensHints when no photo has one", async () => {
-    const t = respond(200, { meta: {} });
-    await requestAnalysis([photo()], undefined, { transport: t });
+    const t = respond(200, OK);
+    await requestAnalysis("acme-floors", [photo()], undefined, { transport: t });
     expect(t.mock.calls[0][1].has("lensHints")).toBe(false);
   });
 
@@ -49,9 +51,9 @@ describe("requestAnalysis", () => {
     const t: Transport = async (_u, _f, o) => {
       o.onUploadProgress?.(0.5);
       o.onUploadProgress?.(1);
-      return { status: 200, text: JSON.stringify({ meta: {} }) };
+      return { status: 200, text: JSON.stringify(OK) };
     };
-    await requestAnalysis([photo()], undefined, { transport: t, onUploadProgress: (f) => seen.push(f) });
+    await requestAnalysis("acme-floors", [photo()], undefined, { transport: t, onUploadProgress: (f) => seen.push(f) });
     expect(seen).toEqual([0.5, 1]);
   });
 

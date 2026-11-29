@@ -39,6 +39,15 @@ export type ServerEnv = PublicEnv & {
 
 export class EnvError extends Error {}
 
+/**
+ * The demo company (gets the "Try with a sample home" button and may receive sample-home quotes).
+ * Not a secret. Defaults to the seeded "demo-flooring".
+ */
+export function demoCompanySlug(env: Record<string, string | undefined> = process.env): string {
+  const v = env.DEMO_COMPANY_SLUG?.trim();
+  return v && /^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/.test(v) ? v : "demo-flooring";
+}
+
 function format(error: z.ZodError): string {
   return error.issues.map((i) => `${i.path.join(".") || "env"}: ${i.message}`).join("\n");
 }

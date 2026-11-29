@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
-import { brandTextColor, loadConfig } from "@/lib/catalog";
+import { brandTextColor, loadBranding } from "@/lib/branding";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const { branding } = loadConfig();
+const branding = loadBranding();
 
 export const metadata: Metadata = {
   title: branding.appName,

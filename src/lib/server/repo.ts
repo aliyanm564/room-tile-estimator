@@ -36,6 +36,9 @@ export interface StoredQuote {
   photosStatus: PhotosStatus;
   /** Photos expected per room (from the rooms snapshot). */
   roomPhotoCounts: number[];
+  /** As saved at submission (for the customer's confirmation screen). */
+  totals: Record<string, unknown>;
+  productName: string | null;
 }
 
 export interface QuotePhotoInsert {
@@ -49,7 +52,8 @@ export interface QuotePhotoInsert {
 
 export interface AnalysisLogEntry {
   company_id: string | null;
-  route: "company" | "legacy";
+  /** "legacy" was the removed /api/estimate route; kept in the DB check for old rows. */
+  route: "company";
   ok: boolean;
   error_code: string | null;
   model: string | null;
@@ -82,7 +86,7 @@ export interface Repo {
 const COMPANY_COLUMNS = "id, slug, name, logo_path, contact_email, contact_phone, waste_pct, daily_analysis_limit, active";
 const PRODUCT_COLUMNS =
   "id, company_id, name, type, size_label, sqft_per_box, material_price_per_sqft, install_price_per_sqft, image_path, active, sort_order";
-const QUOTE_COLUMNS = "id, company_id, submission_id, created_at, expected_photo_count, photos_status, rooms";
+const QUOTE_COLUMNS = "id, company_id, submission_id, created_at, expected_photo_count, photos_status, rooms, totals, product_name:product->>name";
 
 function dbError(what: string, error: { message: string; code?: string }): Error {
   return new Error(`${what}: ${error.message}${error.code ? ` (${error.code})` : ""}`);
@@ -96,6 +100,8 @@ function toStoredQuote(row: {
   expected_photo_count: number;
   photos_status: PhotosStatus;
   rooms: { photoCount?: unknown }[];
+  totals?: Record<string, unknown> | null;
+  product_name?: string | null;
 }): StoredQuote {
   return {
     id: row.id,
@@ -105,6 +111,8 @@ function toStoredQuote(row: {
     expectedPhotoCount: row.expected_photo_count,
     photosStatus: row.photos_status,
     roomPhotoCounts: (row.rooms ?? []).map((r) => (typeof r?.photoCount === "number" ? r.photoCount : 0)),
+    totals: row.totals ?? {},
+    productName: row.product_name ?? null,
   };
 }
 

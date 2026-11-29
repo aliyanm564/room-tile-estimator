@@ -37,11 +37,10 @@ Rona catalog idea. See "Platform" below.
    Zod. **All math is deterministic code in `src/lib/calc/`.** Never let the model do arithmetic,
    compute quantities, or guess prices.
 2. The AI provider sits behind **one interface: `src/lib/ai/provider.ts`**, so it can be swapped.
-3. **Prices come from each company's own catalog** (the `products` table). The original local app at
-   `/` still uses `config/flooring-catalog.json` (placeholder entries marked `source: "placeholder"`,
-   `verified: false`, labelled in the UI) until the customer UI replaces it. **No scraping.**
+3. **Prices come from each company's own catalog** (the `products` table), maintained in the company
+   dashboard. **No scraping.** (The old hand-maintained `config/flooring-catalog.json` was removed in 6c.)
 4. **Manual user input always overrides** defaults and AI guesses.
-5. Config (`config/*.json`) is **validated with Zod at load** (`src/lib/catalog.ts`); bad config throws
+5. Config (`config/*.json`) is **validated with Zod at load** (`src/lib/branding.ts`); bad config throws
    a clear error.
 
 ## Domain decisions
@@ -51,7 +50,8 @@ Rona catalog idea. See "Platform" below.
   Cost = whole boxes purchased × price per sq ft. Plank count is approximate/secondary (null when the
   product uses random lengths). **`sqftPerBox: null` = sold by the sq ft** (e.g. carpet): no boxes, cost
   = sq ft needed × price.
-- **Waste factor by layout** in `config/settings.json` (straight 10%, diagonal 15%, herringbone 15%).
+- **Waste** is a company setting (`companies.waste_pct`, default 10%); customers never see layout or
+  waste options. (Calc still supports per-layout waste via `Settings`; the eval uses neutral constants.)
 - **Uncertainty:** every dimension may be an exact number or a `{ low, high }` range. Calc returns
   low/high results. Phase 3 feeds AI uncertainty through this.
 - **Rooms:** one or more rectangular sections summed (L-shapes = 2 sections), minus obstacle rectangles
@@ -61,7 +61,8 @@ Rona catalog idea. See "Platform" below.
 
 ## AI room analysis (Phase 2)
 - **Flow:** `analyzeRoomPhotos()` in `src/lib/ai/index.ts` = `preprocessImages()` → `RoomAnalyzer.analyzeRoom()`.
-  Used by `POST /api/estimate` (multipart: `images` 1–6, `roomName`, `knownMeasurement` JSON) and by
+  Used by `POST /api/c/<slug>/analyze` (multipart: `images` 1–6, `roomName`, `knownMeasurement` JSON,
+  `lensHints`; see `src/lib/server/analysis-form.ts`) and by
   `npm run analyze` (`scripts/analyze.ts` → `src/lib/ai/analyze-files.ts`, the base for the Phase 4 eval).
 - **Images** (`src/lib/images/`): JPEG/PNG/WebP/HEIC, max 6, max 20MB each (checked before decoding).
   HEIC is decoded with `heic-decode` (sharp's prebuilt binaries can't decode HEVC). EXIF orientation is
@@ -208,54 +209,79 @@ the shorter one (`"shortest"`). A manual value is exact (low = likely = high).
   ~10s, more output tokens), though ~12× cheaper. Haiku v3 also counted bedroom-1's second door as a
   closet; it's actually a door to another room (bathroom), so that was an overcount.
 
-## Product UI (Phase 5)
-- **Screens** (hash routes in `src/components/app/router.ts`, so back/forward work and it runs offline):
-  Projects `#/` → Project `#/p/<id>` (rooms + house total) → Room `#/p/<id>/r/<id>` (inputs) → Result
-  `#/p/<id>/r/<id>/result`; Print `#/p/<id>/print`. Phone-first, ≥ 44px tap targets, plain language.
-- **Room input order:** name → walls first ("Recommended", "One measurement makes the estimate much more
-  accurate"; never quote a percentage) → photo checklist (1 corner looking across, required when a wall
-  is missing; 2 opposite corner; 3 doorway with a door; 4 anything blocking the floor; extras up to 6;
-  "Use the 1x camera, not 0.5x") → closets & built-ins → flooring, layout, price.
-- **Both walls filled:** no Estimate button, "Both walls measured, no photos needed." and "See result".
-- **Photos are never stored.** A room with an analysis but no photos in memory shows "Re-add photos to
-  re-analyze". Photos live in `src/lib/project/photos.ts` (memory, per tab).
-- **Client-side shrinking** (`src/lib/images/shrink-client.ts`): if the browser can decode a photo, it's
-  resized to ≤ 1568px JPEG q0.85 before upload; otherwise (e.g. HEIC in Chrome) the original is sent.
-  Re-encoding drops EXIF, so the lens fields are read first (`exif-lite.ts`) and sent as `lensHints`; the
-  server uses a hint only when the uploaded file has no lens EXIF. Uploads use XHR for progress.
-- **Results:** likely numbers are the headline; ranges are small secondary text. Measured/estimated
-  badges, confidence, "Scale from", warnings, tips, price source (placeholder flagged), and the
-  disclaimer (`src/lib/disclaimer.ts`) everywhere results appear, including print.
-- **House total** = sum of the rooms' low, likely and high (`houseTotal()`); rooms without an estimate
-  are flagged and excluded. Boxes are listed per flooring product (`boxLines()`), never summed across products.
-- **Print / PDF:** the browser's print on the Print screen (`print:` Tailwind variants + `@media print`
-  in `globals.css`); no PDF library.
+## Customer flow (Phase 6c, 2026-11-29): `/c/<slug>`
+Client feedback: simple, concise, clear; minimal text; detailed guidance behind a "Tips" button.
+- **Page** (`src/app/c/[slug]/page.tsx`): company name + logo, "Powered by <appName>" footer
+  (`config/branding.json`). Company + catalog are read on the server through the repo (customers have no
+  table access). Unknown/inactive company → the not-found page; no visible products → "not available
+  yet" + the company's contact info, no way to proceed. The flow itself is one client component
+  (`src/components/customer/CustomerApp.tsx`) with hash routes (`#/`, `#/room/<id>`, `#/results`,
+  `#/request`, `#/done`).
+- **Your rooms** (no project step): one draft per company per browser; "Start over" with confirmation.
+  Add room with name chips (Living room, Bedroom, Kitchen, Dining room, Hallway, Office, Basement,
+  Other + text). Room screen: "Add photos (1–6)" (thumbnails with remove; camera or file picker;
+  existing in-browser resize + lens hints), optional "Longer wall (length)" / "Shorter wall (width)"
+  with one hint line, units toggle, a "Tips" sheet. **No closet/confidence/AI-notes UI there.**
+- **Rules** (`src/lib/customer/flow.ts`, pure): a room is ready with photos or both walls. Room states:
+  empty / measured (both walls: no AI call) / to_analyze / stale (photos or room-screen walls changed
+  since the analysis: `inputsKey`) / analyzed / unusable (show the AI's issues as "What to fix";
+  needs new photos). Results-screen adjustments are NOT inputs (no re-analysis).
+- **Analyze**: one button, enabled when every room is ready; rooms needing it go one at a time to
+  `POST /api/c/<slug>/analyze` with progress ("Measuring room 2 of 4…"); one wall is sent as the ruler.
+  Signed analyses are stored with the draft. Rate limit / network / AI-down errors stop the loop with
+  the server's message; other per-room errors are shown on that room and the loop continues (rooms that
+  succeeded keep their result). A ref guard ignores double taps. A result is dropped if the room changed
+  while it was being measured.
+- **Results**: one line per room ("About 12½ × 9 ft · 112 sq ft" + measured/estimated); "Adjust"
+  expands walls, closets & built-ins (existing `AreaItemsEditor`), details (confidence, scale, tips);
+  adjustments are exact claims, recalculated instantly. Total floor area. "Choose your flooring": cards
+  (image, name, type, size, "About $X" = material + installation, rounded to $10), sorted by total,
+  type chips only with > 6 products; tapping shows the breakdown (material, installation, sq ft with
+  waste, boxes if boxed, total, with ranges) and "Request a quote". One line: "Final price confirmed
+  after measuring." The catalog is re-fetched from `GET /api/c/<slug>/catalog` on the results screen.
+- **Display = server**: on-screen prices use the same `priceQuote()` with the company's waste %, and
+  `quoteRooms(draft)` is exactly what's submitted (no prices). A unit test checks the saved totals equal
+  the shown ones (`tests/customer/pricing-parity.test.ts`). The server remains the source of truth.
+- **Request quote**: name, email and/or phone, optional message, required photo consent ("My photos will
+  be shared with <Company> and deleted after 30 days.") when any room has photos, honeypot `website`.
+  The `submissionId` is created once per draft (from the store's latest draft) and reused, so double
+  taps/retries can't make two quotes. Then each room's photos upload with the token (overall progress;
+  each room retried once; failures still lead to the confirmation, noting photos that didn't upload).
+  `product_unavailable` → back to results with "choose another" and a fresh catalog.
+- **Confirmation**: "Thanks, <Company> will contact you", summary AS SAVED by the server (the quote
+  response now includes `summary`), "The price was updated…" if it differs from what was shown, the
+  company's contact info, "Start a new estimate". The draft and stored photos are cleared on success.
 
-### Data model and storage (`src/lib/project/`)
-- `model.ts` (pure): `AppData { schemaVersion: 1, projects[] }` → `StoredProject { id, name, units,
-  rooms[] }` → `StoredRoom { id, name, walls {longerFt, shorterFt}, productId, layout,
-  priceOverridePerSqft, analysis, analysisPhotoCount, areaEdits, lastResult }`. Each room has its own
-  product/layout/price. `lastResult` is a snapshot; the UI always recomputes from inputs (`roomOutcome`).
-- `storage.ts`: one localStorage key, `flooring-estimator`. Parsing never throws: bad JSON, a newer
-  version, or an un-migratable old version → start empty with a plain message; a bad project/room is
-  skipped and a bad analysis cleared, with the rest kept. **Before anything unreadable is overwritten,
-  the original text is copied to `flooring-estimator:backup:<timestamp>`.** Storage full/blocked → a
-  message, no crash. **Schema changes:** bump `SCHEMA_VERSION` and add a `MIGRATIONS[n]` step (n → n+1);
-  never edit old steps.
-- `store.ts`: external store (`useSyncExternalStore`) over localStorage; reloads on another tab's change.
-- IDs use `crypto.getRandomValues` (`crypto.randomUUID` doesn't exist on plain-http LAN pages).
+### Browser storage rules (customer)
+- **localStorage** `flooring-quote:<slug>`: the draft (rooms, walls, photo ids + lens hints, signed
+  analyses with their `inputsKey`, adjustments, chosen product, `submissionId`, confirmation).
+  Versioned (`DRAFT_VERSION`), parsed with Zod, never throws: corrupt → backed up to
+  `flooring-quote:<slug>:backup:<ts>` and a fresh draft with a plain message; a newer version is never
+  misread; bad rooms are skipped. Storage full/blocked → a message, the page keeps working in memory.
+  (`src/lib/customer/draft.ts`, `draft-store.ts` = `useSyncExternalStore`, server snapshot null.)
+- **IndexedDB** `flooring-quote` / `photos`, keys `<slug>/<photoId>`: the resized photos (bytes + type),
+  so a reload or app switch keeps them. Cleared after a successful submit or "Start over". Quota or
+  unavailable → a friendly message (`src/lib/customer/photo-store.ts`). **Read a blob's bytes BEFORE
+  opening a transaction**: an IndexedDB transaction auto-commits at the first await with nothing pending
+  (this bug silently lost photos; regression test in `tests/customer/photo-store.test.ts`).
+- Only submitted quotes reach the server.
 
-### Demo sample project
-"Load sample project" (`src/lib/project/sample.ts`) creates "Sample: 24 Maple Street" with 3 rooms from
-**synthetic** saved analyses (no photos, no API call, works offline): Main bedroom (one wall + photo
-analysis + AI closet), Living room (both walls + a manual closet: fully measured), Kitchen (photos only,
-island subtracted). Keep it synthetic; never put a real home in it.
+### Demo sample home
+For the company whose slug equals `DEMO_COMPANY_SLUG` (env, default `demo-flooring`;
+`demoCompanySlug()`), the empty rooms screen shows "Try with a sample home": `GET /api/c/<slug>/sample-home`
+returns 3 fictional rooms (`src/lib/quote/sample-home.ts`) whose analyses the server signs for that
+company; any other slug gets the 404 (nothing is signed). The fixture analyses carry
+`meta.promptId = "sample-home"`; since that's inside the signed JSON it can't be forged, and the quote
+handler stores `totals.sample = true` → an orange "Sample" badge in the inbox and a banner on the quote.
 
-### Branding (`config/branding.json`, validated in `src/lib/catalog.ts`)
-`appName`, optional `tagline`, `primaryColor` (hex; text on it is black/white automatically),
-`logoPath` (a file in `public/`, e.g. `"/logo.svg"`, or null). Applied as CSS variables `--brand` /
-`--brand-text` on `<html>` (layout.tsx) and used by buttons/accents. Rebrand per client without code.
-
+### Removed in 6c
+The local-only app at `/` (projects/rooms UI, `src/components/app/*`, `src/lib/project/*`,
+`EstimateResult`), `config/flooring-catalog.json`, `config/settings.json` and the config loader
+(`src/lib/catalog.ts` → `src/lib/branding.ts`, branding only), and `POST /api/estimate` with its
+tests (its validation/limit tests now target `/api/c/<slug>/analyze`). `/` is now a minimal page: the app
+name, "Company login", and a link to the demo company's customer page. Kept and reused: calc, merge,
+AI analysis, eval, `LengthInput`, `UnitsToggle`, `measurement-input`, `AreaItemsEditor` and the UI kit
+(`src/components/common/`). The eval scores area with neutral constants (`eval/lib/scoring-config.ts`).
 
 ## Platform (Phase 6a: backend foundation, 2026-11-29)
 Supabase (hosted dev project; no local Supabase, no Docker). Phase 6a = database, auth, storage, server
@@ -326,7 +352,7 @@ and a placeholder `/company` page prove auth + isolation end to end.
 ### Rate limits (`src/lib/rate-limit/`, counted atomically in Postgres)
 - Analyses: **20 per IP per hour**, **per company per day** (`companies.daily_analysis_limit`, default
   50), **100 per day in total** (`RATE_LIMIT_GLOBAL_ANALYSES_PER_DAY`; our API key). Quotes: **5 per IP
-  per hour**. `/api/estimate` (the app at `/`) has the per-IP and global limits.
+  per hour**. (The old `/api/estimate` route was removed in 6c.)
 - Fixed UTC windows. `consume_rate_limits()` is all-or-nothing (a request blocked by one bucket isn't
   counted in the others). Counted **before** the AI call; failed AI attempts still count (cost spent).
   Invalid uploads are rejected before counting. 429 + `Retry-After` + a plain message.
@@ -407,49 +433,42 @@ customers", not "inactive"); laptop for the catalog, phone for quotes. ≥ 44px 
 5. Product UI: project → rooms flow, guided photo checklist, closets editor, demo, print ✅
 6. Platform: **6a backend foundation ✅** (Supabase schema/RLS/storage, auth, customer API routes, rate
    limits, scripts, tests). **6b company dashboard ✅** (quotes inbox, flooring catalog, settings,
-   customer link + QR, sample quotes). **6c customer UI on `/c/<slug>` ← NEXT** (rooms, analyze,
-   options, submit).
-7. Deployment (hosting, verify client IP header, schedule photo cleanup, production Supabase project)
+   customer link + QR, sample quotes). **6c customer flow ✅** (`/c/<slug>`: rooms, photos, analyze,
+   prices, quote request, sample home; old local app removed).
+7. **Deployment ← NEXT** (hosting, verify client IP header, schedule photo cleanup, production Supabase
+   project, `NEXT_PUBLIC_SITE_URL`)
 
 ## Layout
-- `config/` — `flooring-catalog.json`, `settings.json`, `branding.json` (hand-edited; catalog used by the app at `/` only)
+- `config/branding.json` — app name / colour / logo (validated in `src/lib/branding.ts`)
 - `supabase/` — `migrations/` (append-only), `config.jsonc` (local-only settings)
-- `src/lib/supabase/` — `env.ts` (Zod env), `server.ts` (user session, RLS), `admin.ts` (secret key,
-  server-only) / `admin-core.ts` (scripts/tests), `proxy.ts` (session refresh); `src/proxy.ts`
-- `src/lib/server/` — `repo.ts` (data layer interface + Supabase impl), `deps.ts`, `handlers/` (catalog,
-  analyze, quotes, cleanup), `analysis-form.ts`, `signing.ts` (HMAC, IP hash), `cleanup.ts`, `http.ts`
-- `src/lib/quote/` — `schema.ts` (Zod for products, companies, submissions), `pricing.ts`
-- `src/lib/rate-limit/` — `limits.ts` (pure), `consume.ts` (Postgres RPC)
-- `src/app/api/c/[slug]/…` — catalog, analyze, quotes, quotes/[id]/photos; `src/app/api/admin/cleanup-photos`;
-  `src/app/login`, `src/app/company/` (dashboard + `actions.ts`), `src/app/c/[slug]` (placeholder)
-- `src/lib/dashboard/` — `data.ts` (session-client data layer), `forms.ts`, `display.ts`, `images.ts`,
-  `qr.ts`, `links.ts`, `session.ts`; `src/components/dashboard/` (forms, nav, image field, link panel)
-- `src/lib/storage-buckets.ts` — bucket names + `publicAssetUrl` (safe anywhere);
-  `src/lib/supabase/browser.ts` — browser client (publishable key + session) for image uploads
-- `src/lib/quote/sample-quotes.ts` — demo catalog + sample quotes; `scripts/admin/sample-photos/`
-- `scripts/admin/` — create-company, create-user, grant-admin, seed-demo, cleanup-photos
-- `src/lib/catalog.ts` — loads + Zod-validates config
 - `src/lib/calc/` — pure functions: `units.ts`, `range.ts`, `area.ts`, `flooring.ts`, `cost.ts`, `estimate.ts`
-- `src/lib/format.ts` — display rounding
-- `src/lib/measurement-input.ts` — form state for lengths/price: one canonical value at full
-  precision (feet, $/sq ft); text kept exactly as typed; text re-rendered only on unit switch or blur
-- `src/components/app/` — the app: `App.tsx` (routing + state), `router.ts`, screens (`ProjectsScreen`,
-  `ProjectScreen`, `RoomScreen`, `ResultScreen`, `PrintScreen`), `PhotoChecklist`, `AreaItemsEditor`,
-  `useAnalyze` (upload + progress), `ui.tsx` (buttons, badges, confirm, notices), `labels.ts`
-- `src/components/` — shared: `EstimateResult.tsx`, `LengthInput.tsx`, `UnitsToggle.tsx`
-- `src/lib/project/` — `model.ts`, `storage.ts`, `store.ts`, `photos.ts`, `sample.ts`
-- `src/lib/estimate/` — `merge.ts` (decision table), `run.ts` (AI call or not, one at a time),
-  `api-client.ts` (browser upload to `/api/estimate` with progress, friendly message for every error code)
-- `src/lib/images/` — `preprocess.ts` (limits, HEIC, orientation, strip, resize), `lens.ts`,
+- `src/lib/format.ts` — display rounding; `src/lib/measurement-input.ts` — length/price form state
+  (canonical value at full precision; text kept as typed; re-rendered only on unit switch or blur)
+- `src/lib/estimate/` — `merge.ts` (decision table), `run.ts`, `api-client.ts` (browser: analyze with
+  progress, JSON requests, per-room photo upload; friendly message for every error code)
+- `src/lib/images/` — `preprocess.ts` (server: limits, HEIC, orientation, strip, resize), `lens.ts`,
   `exif-lite.ts` + `shrink-client.ts` (browser side)
-- `src/lib/ai/` — `provider.ts` (interface), `anthropic.ts`, `schema.ts`, `prompt.ts`, `models.ts`,
-  `index.ts` (`analyzeRoomPhotos`, `getAnalyzer`), `analyze-files.ts` (CLI / eval)
-- `src/app/api/estimate/route.ts` — POST photos → RoomAnalysis
-- `scripts/analyze.ts` — CLI (`npm run analyze`, `--prompt v2|v3`, `--model`, `--known/--which`, `--json`)
+- `src/lib/ai/` — `provider.ts` (interface), `anthropic.ts`, `schema.ts`, `analysis-schema.ts` (Zod for
+  stored/submitted analyses), `prompt.ts`, `models.ts`, `index.ts`, `analyze-files.ts` (CLI / eval)
+- `src/lib/customer/` — `draft.ts`, `draft-store.ts`, `flow.ts`, `photo-store.ts`, `pricing.ts`
+- `src/lib/quote/` — `schema.ts`, `pricing.ts`, `sample-quotes.ts` (demo catalog + inbox samples),
+  `sample-home.ts`
+- `src/lib/dashboard/` — `data.ts` (session-client data layer), `forms.ts`, `display.ts`, `images.ts`,
+  `qr.ts`, `links.ts`, `session.ts`
+- `src/lib/server/` — `repo.ts`, `deps.ts`, `handlers/` (catalog, analyze, quotes, sample-home, cleanup),
+  `analysis-form.ts`, `signing.ts`, `cleanup.ts`, `http.ts`
+- `src/lib/supabase/` — `env.ts` (Zod env + `demoCompanySlug()`), `server.ts`, `admin.ts` /
+  `admin-core.ts`, `browser.ts`, `proxy.ts`; `src/proxy.ts`
+- `src/lib/rate-limit/`, `src/lib/storage-buckets.ts`, `src/lib/id.ts` (`newId`, `uuidV4`)
+- `src/app/` — `/` (landing), `/login`, `/company/*` (dashboard + `actions.ts`), `/c/[slug]` (customer),
+  `api/c/[slug]/{catalog,analyze,quotes,quotes/[id]/photos,sample-home}`, `api/admin/cleanup-photos`
+- `src/components/` — `customer/` (the customer flow), `dashboard/`, `common/` (`ui.tsx`,
+  `AreaItemsEditor.tsx`), `LengthInput.tsx`, `UnitsToggle.tsx`
+- `scripts/analyze.ts` — CLI; `scripts/admin/` — company/user/admin/seed/cleanup scripts + `sample-photos/`
 - `eval/` — evaluation harness (`npm run eval`), `rooms.json`, `results/<timestamp>/`
-- `src/types/` — shared types (RoomInput, RoomResult, FlooringProduct, Settings, Project, Room)
-- `tests/` — Vitest: `calc/`, `images/`, `ai/`, `api/`, `estimate/`, `eval/`, `project/`; `helpers/images.ts` generates synthetic photos;
-  `fixtures/images/two-tone.heic` is a synthetic HEIC (made with macOS `sips`)
+- `src/types/` — shared calc types
+- `tests/` — Vitest unit tests (`calc/`, `images/`, `ai/`, `api/`, `estimate/`, `eval/`, `server/`,
+  `quote/`, `dashboard/`, `customer/`); `tests/integration/` runs against the dev Supabase project
 
 ## Conventions
 - Calc = small **pure** functions: no React, no I/O, no `Date.now()`.

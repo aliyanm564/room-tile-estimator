@@ -81,6 +81,8 @@ function toStored(q: FakeState["quotes"][number]): StoredQuote {
     expectedPhotoCount: q.expected_photo_count,
     photosStatus: q.photos_status,
     roomPhotoCounts: (q.rooms as { photoCount: number }[]).map((r) => r.photoCount),
+    totals: q.totals as Record<string, unknown>,
+    productName: (q.product as { name?: string }).name ?? null,
   };
 }
 
