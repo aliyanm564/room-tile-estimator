@@ -8,10 +8,12 @@
 // that the cleanup job marks the quote "incomplete" (some photos missing) and the quote stays valid.
 
 import { randomUUID } from "node:crypto";
+import type { ResultRange } from "@/types";
+import { isSampleHomeAnalysis } from "@/lib/quote/sample-home";
 import type { RoomAnalysis } from "@/lib/ai/schema";
 import { UserFacingError } from "@/lib/errors";
 import { preprocessImages } from "@/lib/images/preprocess";
-import { AnalysisSchema } from "@/lib/project/storage";
+import { AnalysisSchema } from "@/lib/ai/analysis-schema";
 import { priceQuote, productSnapshot, type PricingRoom } from "@/lib/quote/pricing";
 import { firstIssueMessage, isHoneypotTripped, QuoteSubmissionSchema, SlugSchema, type QuoteSubmission } from "@/lib/quote/schema";
 import { throwIfBlocked } from "@/lib/rate-limit/consume";
@@ -24,8 +26,18 @@ import type { ServerDeps } from "../deps";
 
 export const UPLOAD_WINDOW_MS = 60 * 60 * 1000;
 
+/** What the server SAVED, for the customer's confirmation screen (may differ from what was shown). */
+export interface QuoteSummary {
+  roomCount: number;
+  areaSqft: ResultRange | null;
+  totalCost: ResultRange | null;
+  productName: string | null;
+  isSample: boolean;
+}
+
 export interface QuoteCreatedResponse {
   quoteId: string;
+  summary: QuoteSummary;
   /** Null when the quote has no photos. */
   uploadToken: string | null;
   uploadExpiresAt: string | null;
@@ -41,8 +53,16 @@ function createdResponse(q: StoredQuote, deps: ServerDeps, uploadedRooms: Set<nu
   const expiresAt = q.createdAt.getTime() + UPLOAD_WINDOW_MS;
   const awaiting = q.roomPhotoCounts.flatMap((n, i) => (n > 0 && !uploadedRooms.has(i) ? [i] : []));
   const canUpload = q.expectedPhotoCount > 0 && deps.now().getTime() <= expiresAt;
+  const t = q.totals as { areaSqft?: ResultRange; totalCost?: ResultRange; sample?: boolean };
   return {
     quoteId: q.id,
+    summary: {
+      roomCount: q.roomPhotoCounts.length,
+      areaSqft: t.areaSqft ?? null,
+      totalCost: t.totalCost ?? null,
+      productName: q.productName,
+      isSample: t.sample === true,
+    },
     uploadToken: canUpload ? signUploadToken(deps.env.signingSecret, q.id, q.companyId, expiresAt) : null,
     uploadExpiresAt: canUpload ? new Date(expiresAt).toISOString() : null,
     roomsAwaitingPhotos: canUpload ? awaiting : [],
@@ -86,7 +106,8 @@ export async function handleSubmitQuote(request: Request, slugRaw: string, deps:
     // Bots fill in the hidden field. Pretend it worked; store nothing.
     if (isHoneypotTripped(body)) {
       console.warn("[api/c/quotes] honeypot tripped; ignored");
-      return Response.json({ quoteId: randomUUID(), uploadToken: null, uploadExpiresAt: null, roomsAwaitingPhotos: [] } satisfies QuoteCreatedResponse, {
+      const summary: QuoteSummary = { roomCount: 0, areaSqft: null, totalCost: null, productName: null, isSample: false };
+      return Response.json({ quoteId: randomUUID(), summary, uploadToken: null, uploadExpiresAt: null, roomsAwaitingPhotos: [] } satisfies QuoteCreatedResponse, {
         status: 201,
       });
     }
@@ -146,7 +167,9 @@ export async function handleSubmitQuote(request: Request, slugRaw: string, deps:
         result: pricing.rooms[i],
       })),
       product: snapshot,
-      totals: pricing.totals,
+      // Sample-home quotes (demo company) are labelled in the inbox. The marker is inside the signed
+      // analysis, so it can't be forged.
+      totals: rooms.some((r) => isSampleHomeAnalysis(r.analysis)) ? { ...pricing.totals, sample: true } : pricing.totals,
       expected_photo_count: expectedPhotos,
       photo_consent_at: expectedPhotos > 0 ? now.toISOString() : null,
     };

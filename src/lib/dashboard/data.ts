@@ -176,13 +176,15 @@ export interface QuoteListItem {
   total_low: number | null;
   total_high: number | null;
   area_likely: number | null;
+  /** True for "Try with a sample home" quotes (demo company). */
+  is_sample: boolean | null;
 }
 
 export async function listQuotes(db: SupabaseClient, companyId: string, status: QuoteStatus | null): Promise<QuoteListItem[]> {
   let q = db
     .from("quote_requests")
     .select(
-      "id, created_at, customer_name, status, photos_status, expected_photo_count, photos_delete_after, room_count, product_name:product->>name, total_likely:totals->totalCost->likely, total_low:totals->totalCost->low, total_high:totals->totalCost->high, area_likely:totals->areaSqft->likely",
+      "id, created_at, customer_name, status, photos_status, expected_photo_count, photos_delete_after, room_count, product_name:product->>name, total_likely:totals->totalCost->likely, total_low:totals->totalCost->low, total_high:totals->totalCost->high, area_likely:totals->areaSqft->likely, is_sample:totals->sample",
     )
     .eq("company_id", companyId)
     .order("created_at", { ascending: false })

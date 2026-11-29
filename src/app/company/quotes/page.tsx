@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { Badge, type BadgeTone } from "@/components/app/ui";
+import { Badge, type BadgeTone } from "@/components/common/ui";
 import { listQuotes } from "@/lib/dashboard/data";
 import { formatDate, photoStatusLabel, QUOTE_STATUS_LABELS, QUOTE_STATUSES, type QuoteStatus } from "@/lib/dashboard/display";
 import { requireCompany } from "@/lib/dashboard/session";
@@ -75,6 +75,11 @@ async function QuoteList({ searchParams }: { searchParams: Promise<{ status?: st
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone={STATUS_TONE[q.status]}>{QUOTE_STATUS_LABELS[q.status]}</Badge>
+                  {q.is_sample === true && (
+                    <span data-testid="sample-badge">
+                      <Badge tone="orange">Sample</Badge>
+                    </span>
+                  )}
                   <span className="text-xs text-stone-600">{photoStatusLabel(q, now)}</span>
                 </div>
               </Link>

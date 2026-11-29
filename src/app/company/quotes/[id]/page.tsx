@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { SourceBadge } from "@/components/app/ui";
+import { SourceBadge } from "@/components/common/ui";
 import QuoteStatusControl from "@/components/dashboard/QuoteStatusControl";
 import type { Estimate } from "@/lib/estimate/merge";
 import { getQuote, quotePhotoUrls, type QuotePhoto } from "@/lib/dashboard/data";
@@ -71,6 +71,11 @@ async function QuoteDetail({ params }: { params: Promise<{ id: string }> }) {
   return (
     <article className="flex flex-col gap-4">
       <header className="flex flex-col gap-2">
+        {(t as { sample?: boolean }).sample === true && (
+          <p className="rounded-xl bg-orange-50 p-3 text-sm text-orange-950 ring-1 ring-orange-200" data-testid="sample-banner">
+            <strong>Sample quote.</strong> Sent with &quot;Try with a sample home&quot; on your demo page, not from a real customer&apos;s rooms.
+          </p>
+        )}
         <h1 className="break-words text-2xl font-bold">{q.customer_name}</h1>
         <p className="text-sm text-stone-600">Received {formatDateTime(q.created_at)}</p>
         <QuoteStatusControl id={q.id} status={q.status as QuoteStatus} />

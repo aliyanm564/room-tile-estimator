@@ -10,13 +10,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { analyzeFiles } from "@/lib/ai/analyze-files";
 import { createAnthropicAnalyzer } from "@/lib/ai/anthropic";
-import { loadConfig } from "@/lib/catalog";
 import { runEvalCli } from "./lib/cli";
 import { loadRooms } from "./lib/rooms";
+import { EVAL_PRODUCT, EVAL_SETTINGS } from "./lib/scoring-config";
 
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
-
-const { products, settings } = loadConfig();
 
 // Keep per-call [ai] log lines out of the way (stderr); progress goes to stdout.
 console.info = (...args: unknown[]) => console.error(...args);
@@ -33,8 +31,8 @@ runEvalCli(process.argv.slice(2), {
     for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
   },
   readFile: (path) => readFileSync(path, "utf8"),
-  product: products[0], // area doesn't depend on the product
-  settings,
+  product: EVAL_PRODUCT, // area doesn't depend on the product
+  settings: EVAL_SETTINGS,
   log: (line) => console.log(line),
   now: () => new Date(),
 })

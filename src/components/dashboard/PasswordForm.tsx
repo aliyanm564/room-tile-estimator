@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { changePasswordAction } from "@/app/company/actions";
 import { MIN_PASSWORD_LENGTH, parsePasswordForm, type FieldErrors, type PasswordField } from "@/lib/dashboard/forms";
-import { SecondaryButton } from "../app/ui";
+import { SecondaryButton } from "../common/ui";
 import { FormMessage, TextField } from "./fields";
 
 const EMPTY = { currentPassword: "", newPassword: "", confirmPassword: "" };

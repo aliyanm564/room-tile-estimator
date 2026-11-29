@@ -33,7 +33,8 @@ export const DEMO_PRODUCTS: DemoProduct[] = [
 const r = (low: number, likely: number, high: number) => ({ low, likely, high });
 
 /** A synthetic, usable analysis (never from a real photo). */
-function analysis(o: {
+export function syntheticAnalysis(o: {
+  promptId?: string;
   roomType: string;
   main: [ReturnType<typeof r>, ReturnType<typeof r>];
   known?: { valueFt: number; which: "longest" | "shortest" };
@@ -59,7 +60,7 @@ function analysis(o: {
     photos: Array.from({ length: o.photos }, () => ({ lens: "standard" as const, focalLength35mm: 26, width: 800, height: 600, sourceFormat: "jpeg" as const })),
     meta: {
       model: "claude-sonnet-5-5",
-      promptId: "v3",
+      promptId: o.promptId ?? "v3",
       promptVersion: "sample",
       knownMeasurement: o.known ?? null,
       inputTokens: 0,
@@ -126,7 +127,7 @@ export const SAMPLE_QUOTES: SampleQuote[] = [
       {
         name: "Basement family room",
         walls: { longerFt: null, shorterFt: null },
-        analysis: analysis({ roomType: "family room", main: [r(18, 19.5, 21), r(12.5, 13.5, 14.5)], photos: 2 }),
+        analysis: syntheticAnalysis({ roomType: "family room", main: [r(18, 19.5, 21), r(12.5, 13.5, 14.5)], photos: 2 }),
         areaEdits: NO_AREA_EDITS,
         photoCount: 2,
         photoFiles: ["living.jpg", "hallway.jpg"],
@@ -157,7 +158,7 @@ export const SAMPLE_QUOTES: SampleQuote[] = [
       {
         name: "Main bedroom",
         walls: { longerFt: null, shorterFt: 11.5 },
-        analysis: analysis({ roomType: "bedroom", main: [r(13, 14, 15), r(11.5, 11.5, 11.5)], known: { valueFt: 11.5, which: "shortest" }, closet: [r(5, 6, 7), r(2, 2, 2.5)], photos: 2 }),
+        analysis: syntheticAnalysis({ roomType: "bedroom", main: [r(13, 14, 15), r(11.5, 11.5, 11.5)], known: { valueFt: 11.5, which: "shortest" }, closet: [r(5, 6, 7), r(2, 2, 2.5)], photos: 2 }),
         areaEdits: NO_AREA_EDITS,
         photoCount: 2,
         photoFiles: ["bedroom.jpg"], // one photo never arrived → "some photos missing"
@@ -166,7 +167,7 @@ export const SAMPLE_QUOTES: SampleQuote[] = [
       {
         name: "Third bedroom",
         walls: { longerFt: null, shorterFt: null },
-        analysis: analysis({ roomType: "bedroom", main: [r(9.5, 10.5, 11.5), r(9, 9.5, 10.5)], closet: [r(4, 5, 6), r(2, 2, 2.5)], photos: 1 }),
+        analysis: syntheticAnalysis({ roomType: "bedroom", main: [r(9.5, 10.5, 11.5), r(9, 9.5, 10.5)], closet: [r(4, 5, 6), r(2, 2, 2.5)], photos: 1 }),
         areaEdits: NO_AREA_EDITS,
         photoCount: 1,
         photoFiles: [],
@@ -186,7 +187,7 @@ export const SAMPLE_QUOTES: SampleQuote[] = [
       {
         name: "Kitchen",
         walls: { longerFt: null, shorterFt: null },
-        analysis: analysis({ roomType: "kitchen", main: [r(13, 14, 15.5), r(10.5, 11.5, 12.5)], island: [r(5, 6, 7), r(2.5, 3, 3.5)], photos: 1 }),
+        analysis: syntheticAnalysis({ roomType: "kitchen", main: [r(13, 14, 15.5), r(10.5, 11.5, 12.5)], island: [r(5, 6, 7), r(2.5, 3, 3.5)], photos: 1 }),
         areaEdits: NO_AREA_EDITS,
         photoCount: 1,
         photoFiles: ["kitchen.jpg"],

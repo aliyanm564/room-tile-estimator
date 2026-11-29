@@ -102,47 +102,96 @@ export const xhrTransport: Transport = (url, form, { timeoutMs, onUploadProgress
     xhr.send(form);
   });
 
-export async function requestAnalysis(
-  photos: PreparedPhoto[],
-  knownMeasurement?: KnownMeasurement,
-  opts: { transport?: Transport; timeoutMs?: number; roomName?: string; onUploadProgress?: (fraction: number) => void } = {},
-): Promise<RoomAnalysis> {
-  const form = new FormData();
-  for (const p of photos) form.append("images", p.file, p.name);
-  if (photos.some((p) => p.lensHint)) form.append("lensHints", JSON.stringify(photos.map((p) => p.lensHint)));
-  if (knownMeasurement) form.append("knownMeasurement", JSON.stringify(knownMeasurement));
-  if (opts.roomName) form.append("roomName", opts.roomName);
+/** Error body → EstimateApiError with the server's friendly message (or our fallback). */
+function errorFrom(status: number, body: unknown): EstimateApiError {
+  const err = (body as { error?: { code?: unknown; message?: unknown } } | null)?.error;
+  const code = typeof err?.code === "string" ? err.code : null;
+  const serverMessage = typeof err?.message === "string" && err.message.trim() ? err.message : null;
+  if (code && serverMessage) return new EstimateApiError(code, serverMessage);
+  if (code && API_ERROR_MESSAGES[code]) return new EstimateApiError(code, API_ERROR_MESSAGES[code]);
+  const fallback = messageForStatus(status);
+  return new EstimateApiError(fallback.code, fallback.message);
+}
 
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null; // e.g. an HTML error page from a proxy
+  }
+}
+
+/** POSTs a form with progress; returns the parsed JSON body or throws a friendly EstimateApiError. */
+export async function postForm<T>(url: string, form: FormData, opts: { transport?: Transport; timeoutMs?: number; onUploadProgress?: (fraction: number) => void } = {}): Promise<T> {
   let res: { status: number; text: string };
   try {
-    res = await (opts.transport ?? xhrTransport)("/api/estimate", form, {
-      timeoutMs: opts.timeoutMs ?? CLIENT_TIMEOUT_MS,
-      onUploadProgress: opts.onUploadProgress,
-    });
+    res = await (opts.transport ?? xhrTransport)(url, form, { timeoutMs: opts.timeoutMs ?? CLIENT_TIMEOUT_MS, onUploadProgress: opts.onUploadProgress });
   } catch (e) {
     throw e instanceof TransportError && e.kind === "timeout"
       ? new EstimateApiError("client_timeout", API_ERROR_MESSAGES.client_timeout)
       : new EstimateApiError("network_error", API_ERROR_MESSAGES.network_error);
   }
+  const body = parse(res.text);
+  if (res.status < 200 || res.status >= 300) throw errorFrom(res.status, body);
+  if (!body || typeof body !== "object") throw new EstimateApiError("internal_error", API_ERROR_MESSAGES.internal_error);
+  return body as T;
+}
 
-  let body: unknown = null;
+/** JSON request (GET or POST) with the same friendly errors. */
+export async function requestJson<T>(url: string, init: { method?: "GET" | "POST"; body?: unknown; fetchImpl?: typeof fetch } = {}): Promise<T> {
+  let res: Response;
   try {
-    body = JSON.parse(res.text);
+    res = await (init.fetchImpl ?? fetch)(url, {
+      method: init.method ?? "GET",
+      headers: init.body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      cache: "no-store",
+    });
   } catch {
-    body = null; // e.g. an HTML error page from a proxy
+    throw new EstimateApiError("network_error", API_ERROR_MESSAGES.network_error);
   }
+  const body = parse(await res.text());
+  if (!res.ok) throw errorFrom(res.status, body);
+  if (!body || typeof body !== "object") throw new EstimateApiError("internal_error", API_ERROR_MESSAGES.internal_error);
+  return body as T;
+}
 
-  if (res.status < 200 || res.status >= 300) {
-    const err = (body as { error?: { code?: unknown; message?: unknown } } | null)?.error;
-    const code = typeof err?.code === "string" ? err.code : null;
-    const serverMessage = typeof err?.message === "string" && err.message.trim() ? err.message : null;
-    if (code && serverMessage) throw new EstimateApiError(code, serverMessage);
-    if (code && API_ERROR_MESSAGES[code]) throw new EstimateApiError(code, API_ERROR_MESSAGES[code]);
-    const fallback = messageForStatus(res.status);
-    throw new EstimateApiError(fallback.code, fallback.message);
-  }
-  if (!body || typeof body !== "object" || !("meta" in body)) {
+export interface SignedAnalysis {
+  analysis: RoomAnalysis;
+  analysisToken: { json: string; signature: string };
+}
+
+/** POST /api/c/<slug>/analyze: photos (+ optional known wall) → a signed analysis. */
+export async function requestAnalysis(
+  slug: string,
+  photos: PreparedPhoto[],
+  knownMeasurement?: KnownMeasurement,
+  opts: { transport?: Transport; timeoutMs?: number; roomName?: string; onUploadProgress?: (fraction: number) => void } = {},
+): Promise<SignedAnalysis> {
+  const form = new FormData();
+  for (const p of photos) form.append("images", p.file, p.name);
+  if (photos.some((p) => p.lensHint)) form.append("lensHints", JSON.stringify(photos.map((p) => p.lensHint)));
+  if (knownMeasurement) form.append("knownMeasurement", JSON.stringify(knownMeasurement));
+  if (opts.roomName) form.append("roomName", opts.roomName);
+  const body = await postForm<Partial<SignedAnalysis>>(`/api/c/${encodeURIComponent(slug)}/analyze`, form, opts);
+  if (!body.analysis || !body.analysisToken?.json || !body.analysisToken.signature) {
     throw new EstimateApiError("internal_error", API_ERROR_MESSAGES.internal_error);
   }
-  return body as RoomAnalysis;
+  return body as SignedAnalysis;
+}
+
+/** POST /api/c/<slug>/quotes/<id>/photos: one room's photos with the upload token. */
+export function uploadRoomPhotos(
+  slug: string,
+  quoteId: string,
+  token: string,
+  roomIndex: number,
+  files: { blob: Blob; name: string }[],
+  opts: { transport?: Transport; onUploadProgress?: (fraction: number) => void } = {},
+): Promise<{ uploaded: number; photosStatus: string }> {
+  const form = new FormData();
+  form.append("token", token);
+  form.append("roomIndex", String(roomIndex));
+  for (const f of files) form.append("images", f.blob, f.name);
+  return postForm(`/api/c/${encodeURIComponent(slug)}/quotes/${encodeURIComponent(quoteId)}/photos`, form, { ...opts, timeoutMs: 120_000 });
 }
