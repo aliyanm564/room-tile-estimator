@@ -15,6 +15,10 @@ describe("config loading", () => {
     expect(parseCatalog({ products: [product] })).toHaveLength(1);
   });
 
+  it("accepts a product sold by the sq ft (sqftPerBox null)", () => {
+    expect(parseCatalog({ products: [{ ...product, sqftPerBox: null }] })[0].sqftPerBox).toBeNull();
+  });
+
   it.each([
     ["negative price", { ...product, pricePerSqft: -1 }],
     ["zero box size", { ...product, sqftPerBox: 0 }],

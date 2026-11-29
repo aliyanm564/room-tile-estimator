@@ -64,11 +64,19 @@ export default function EstimateResult({
         </p>
         {r.isRange && <p className="text-sm text-stone-500 tabular-nums">Likely {formatCostRange(r.cost, r.currency)}</p>}
         <p className="mt-2 text-base text-stone-800">
-          <strong className="tabular-nums">{r.boxes.likely}</strong> box{r.boxes.likely === 1 ? "" : "es"} of {productName}
-          {r.isRange && r.boxes.low !== r.boxes.high && <span className="text-sm text-stone-500"> ({formatRange(r.boxes)})</span>}
+          {r.boxes ? (
+            <>
+              <strong className="tabular-nums">{r.boxes.likely}</strong> box{r.boxes.likely === 1 ? "" : "es"} of {productName}
+              {r.isRange && r.boxes.low !== r.boxes.high && <span className="text-sm text-stone-500"> ({formatRange(r.boxes)})</span>}
+            </>
+          ) : (
+            <>
+              <strong className="tabular-nums">{formatAreaValue(r.purchasedSqft.likely, units)}</strong> of {productName}
+            </>
+          )}
         </p>
         <p className="text-sm text-stone-600">
-          {formatCurrency(price, r.currency)} {priceUnit} · {layoutLabel} layout · whole boxes
+          {formatCurrency(price, r.currency)} {priceUnit} · {layoutLabel} layout · {r.boxes ? "whole boxes" : "sold by the sq ft"}
         </p>
       </div>
 

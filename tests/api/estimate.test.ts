@@ -2,32 +2,33 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AnalysisError, type RoomAnalyzer } from "@/lib/ai";
 import { buildRoomAnalysis } from "@/lib/ai/provider";
 import { MAX_FILE_BYTES } from "@/lib/images/preprocess";
+import { fakeDeps } from "../helpers/fake-repo";
 import { makeImage, validOutput } from "../helpers/images";
 
 const analyzeRoom = vi.fn<RoomAnalyzer["analyzeRoom"]>();
+let current = fakeDeps({ analyzer: { analyzeRoom } });
 
-vi.mock("@/lib/ai", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/ai")>()),
-  getAnalyzer: () => ({ analyzeRoom }),
-}));
+// The route gets in-memory deps: no Supabase, no Anthropic.
+vi.mock("@/lib/server/deps", () => ({ getServerDeps: () => current.deps }));
 
 const { POST } = await import("@/app/api/estimate/route");
 
 const meta = { model: "claude-sonnet-5-5" as const, promptId: "v2", promptVersion: "test", knownMeasurement: null, inputTokens: 1, outputTokens: 1, estimatedCostUsd: 0, durationMs: 1, attempts: 1 };
 
-async function post(fields: Record<string, string | File | File[]>) {
+async function post(fields: Record<string, string | File | File[]>, ip = "203.0.113.7") {
   const form = new FormData();
   for (const [k, v] of Object.entries(fields)) {
     for (const item of Array.isArray(v) ? v : [v]) form.append(k, item);
   }
-  const res = await POST(new Request("http://localhost/api/estimate", { method: "POST", body: form }));
-  return { status: res.status, body: await res.json() };
+  const res = await POST(new Request("http://localhost/api/estimate", { method: "POST", body: form, headers: { "x-forwarded-for": ip } }));
+  return { status: res.status, body: await res.json(), headers: res.headers };
 }
 
 const photo = async (name = "room.jpg", opts = {}) =>
   new File([new Uint8Array(await makeImage({ width: 400, height: 300, ...opts }))], name, { type: "image/jpeg" });
 
 beforeEach(() => {
+  current = fakeDeps({ analyzer: { analyzeRoom } });
   analyzeRoom.mockReset();
   analyzeRoom.mockImplementation(async (images) => buildRoomAnalysis(images, validOutput(), meta));
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -121,5 +122,30 @@ describe("POST /api/estimate", () => {
     expect(status).toBe(500);
     expect(body.error.code).toBe("internal_error");
     expect(JSON.stringify(body)).not.toMatch(/sk-ant|secret|TypeError/);
+  });
+
+  it("rate limits: per IP per hour, then global per day; blocked requests never reach the AI", async () => {
+    current = fakeDeps({ analyzer: { analyzeRoom }, limits: { ipAnalysesPerHour: 2, globalAnalysesPerDay: 3 } });
+    const p = await photo();
+    expect((await post({ images: p }, "1.1.1.1")).status).toBe(200);
+    expect((await post({ images: p }, "1.1.1.1")).status).toBe(200);
+    const ipBlocked = await post({ images: p }, "1.1.1.1");
+    expect(ipBlocked.status).toBe(429);
+    expect(ipBlocked.body.error.code).toBe("rate_limited");
+    expect(ipBlocked.body.error.message).toMatch(/last hour.*try again in about 30 minutes/); // clock is 15:30 UTC
+    expect(ipBlocked.headers.get("Retry-After")).toBe("1800");
+
+    expect((await post({ images: p }, "2.2.2.2")).status).toBe(200); // 3rd for the day overall
+    const globalBlocked = await post({ images: p }, "3.3.3.3");
+    expect(globalBlocked.status).toBe(429);
+    expect(globalBlocked.body.error.message).toMatch(/rest of today/);
+    expect(analyzeRoom).toHaveBeenCalledTimes(3);
+    expect(current.state.logs.map((l) => [l.route, l.ok])).toEqual([["legacy", true], ["legacy", true], ["legacy", true]]);
+  });
+
+  it("invalid uploads don't use up the rate limit", async () => {
+    current = fakeDeps({ analyzer: { analyzeRoom }, limits: { ipAnalysesPerHour: 1 } });
+    expect((await post({ roomName: "no photos" })).status).toBe(400);
+    expect((await post({ images: await photo() })).status).toBe(200);
   });
 });

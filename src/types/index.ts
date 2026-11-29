@@ -59,8 +59,9 @@ export interface RoomResult {
   wasteFactor: number;
   /** areaSqft × (1 + waste). */
   sqftNeeded: ResultRange;
-  boxes: ResultRange;
-  /** boxes × sqftPerBox — what you actually buy. */
+  /** Null when the product is sold by the square foot (no box size). */
+  boxes: ResultRange | null;
+  /** boxes × sqftPerBox — what you actually buy (= sqftNeeded when sold by the sq ft). */
   purchasedSqft: ResultRange;
   /** Approximate plank count; null when the product ships in random lengths. */
   approxPlanks: ResultRange | null;
@@ -79,7 +80,8 @@ export interface FlooringProduct {
   /** Null when randomLengths is true and no nominal length is given. */
   plankLengthIn: number | null;
   randomLengths: boolean;
-  sqftPerBox: number;
+  /** Null = sold by the square foot: no whole-box rounding. */
+  sqftPerBox: number | null;
   pricePerSqft: number;
   currency: "CAD";
   source: "Home Depot" | "Rona" | "placeholder";

@@ -21,8 +21,9 @@ export function estimateRoom(
 
   const area = roomAreaSqft(input.sections, input.obstacles, input.unit);
   const needed = sqftNeeded(area.net, wasteFactor);
-  const boxes = boxesNeeded(needed, product.sqftPerBox);
-  const purchased = purchasedSqft(boxes, product.sqftPerBox);
+  // Sold by the box → whole boxes; sold by the sq ft (no box size) → exactly what's needed.
+  const boxes = product.sqftPerBox === null ? null : boxesNeeded(needed, product.sqftPerBox);
+  const purchased = boxes === null || product.sqftPerBox === null ? needed : purchasedSqft(boxes, product.sqftPerBox);
   const price = resolvePrice(product, input.priceOverridePerSqft);
 
   return {
