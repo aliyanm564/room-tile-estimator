@@ -10,7 +10,9 @@ and design decisions.
 a customer link, and receive quote requests. Customers add rooms with photos, get AI-measured sizes,
 pick a flooring option and request a quote. The **backend for this is in place** (Supabase database,
 login, storage, API routes, rate limits; see [Supabase setup](#supabase-setup)); the company dashboard
-and the customer screens come next. The app at `/` still works as before.
+and the customer screens come next. The app at `/` still works as before. **The company dashboard is
+in place** at `/login` → `/company` (quotes inbox, flooring catalog and prices, settings, customer link
+with QR code); see [Demo company login](#demo-company-login).
 
 ## How the estimate works
 
@@ -113,7 +115,28 @@ npm run photos:cleanup                                 # delete quote photos old
 ```
 
 New users get a generated password, printed **once**; send it securely. Company users log in at
-`/login`. For now `/company` is a placeholder showing the company name and product count.
+`/login`.
+
+### Demo company login
+
+1. `npm run seed:demo -- --owner-email you@example.com` creates **Demo Flooring Co.** with 6 fictional
+   products and 4 fictional **sample quotes** (with placeholder "SAMPLE PHOTO" illustrations), and
+   prints a password for a new user (an existing user keeps theirs).
+2. `npm run build && npm start` (or `npm run dev`), open `/login`, and sign in.
+3. The dashboard has four sections:
+   - **Quotes**: the inbox. Tap a quote for contact details, rooms, prices and photos; set it to
+     New, Contacted or Closed.
+   - **Flooring**: the catalog customers choose from (add, edit, hide, reorder, delete, images).
+   - **Settings**: company details, logo and waste % (owners only), and your password.
+   - **Customer link**: the link and QR code to share. The customer page itself is "coming soon".
+4. To try staff permissions: `npm run user:create -- --email staff@example.com --company demo-flooring --role staff`.
+
+**Re-seed / reset the sample data:** run `npm run seed:demo` again. It's safe to repeat: it restores
+the demo company details and the 6 products (by name), and **deletes and recreates the 4 sample
+quotes and their photos**, so status changes are undone. Products you added yourself stay. Sample
+photos are deleted by the 30-day cleanup like any other quote photos; re-seeding brings them back.
+Forgot the demo password? Reset it in the Supabase dashboard (Authentication → Users); there's no
+forgot-password flow yet.
 
 **Before a demo:** free Supabase projects pause after a week without activity. Open the dashboard (or
 run `npm run test:integration`) a little before the demo to wake it up.
@@ -198,6 +221,9 @@ Errors are always `{ "error": { "code", "message" } }` with a plain-language mes
 - `POST /api/c/<slug>/quotes/<id>/photos`: one room's photos per request, within 1 hour.
 - `GET|POST /api/admin/cleanup-photos` with `Authorization: Bearer <CRON_SECRET>`.
 
+The company dashboard doesn't use these routes: it reads and writes with the logged-in user's own
+session (server actions + row-level security).
+
 ## Rebranding for a client
 
 Edit [`config/branding.json`](config/branding.json); no code changes:
@@ -244,7 +270,8 @@ src/lib/quote/       quote schemas + server-side pricing
 src/lib/rate-limit/  rate-limit rules (counted in Postgres)
 supabase/migrations/ database schema, access rules (RLS), storage buckets
 src/components/      UI (screens in src/components/app/)
-src/app/             Next.js pages (/, /login, /company) + API routes
+src/app/             Next.js pages (/, /login, /company/*, /c/<slug>) + API routes
+src/lib/dashboard/   company dashboard: data layer (user's session), forms, display, images, QR
 src/proxy.ts         refreshes login sessions for /login and /company
 src/types/           shared types
 scripts/analyze.ts   command-line photo analysis

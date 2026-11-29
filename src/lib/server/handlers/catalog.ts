@@ -1,5 +1,6 @@
 import { SlugSchema, type CompanyRow, type ProductRow, type ProductType } from "@/lib/quote/schema";
-import { PUBLIC_ASSETS_BUCKET } from "../repo";
+import { publicAssetUrl } from "@/lib/storage-buckets";
+export { publicAssetUrl };
 import { companyNotFound, toErrorResponse } from "../http";
 import type { ServerDeps } from "../deps";
 
@@ -18,13 +19,6 @@ export interface PublicCatalog {
   company: { slug: string; name: string; logoUrl: string | null; contactEmail: string | null; contactPhone: string | null; wastePct: number };
   products: PublicProduct[];
   currency: "CAD";
-}
-
-/** Public URL of a file in the public-assets bucket (no request needed). */
-export function publicAssetUrl(supabaseUrl: string, path: string | null): string | null {
-  if (!path) return null;
-  const encoded = path.split("/").map(encodeURIComponent).join("/");
-  return `${supabaseUrl.replace(/\/$/, "")}/storage/v1/object/public/${PUBLIC_ASSETS_BUCKET}/${encoded}`;
 }
 
 export function toPublicCatalog(company: CompanyRow, products: ProductRow[], supabaseUrl: string): PublicCatalog {

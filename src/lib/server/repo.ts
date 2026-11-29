@@ -8,8 +8,8 @@ import { consumeRateLimits } from "@/lib/rate-limit/consume";
 import type { RateCheck, RateResult } from "@/lib/rate-limit/limits";
 import { CompanyRowSchema, ProductRowSchema, type CompanyRow, type ProductRow } from "@/lib/quote/schema";
 
-export const QUOTE_PHOTOS_BUCKET = "quote-photos";
-export const PUBLIC_ASSETS_BUCKET = "public-assets";
+export { PUBLIC_ASSETS_BUCKET, QUOTE_PHOTOS_BUCKET } from "@/lib/storage-buckets";
+import { QUOTE_PHOTOS_BUCKET } from "@/lib/storage-buckets";
 
 export type PhotosStatus = "none" | "uploading" | "complete" | "incomplete";
 

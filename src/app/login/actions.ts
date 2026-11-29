@@ -22,7 +22,7 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
     // Same message for unknown email and wrong password (don't reveal which accounts exist).
     return { error: "That email and password don't match an account. Check them and try again.", email };
   }
-  redirect("/company");
+  redirect("/company/quotes");
 }
 
 export async function logout(): Promise<void> {
