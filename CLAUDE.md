@@ -286,7 +286,7 @@ and a placeholder `/company` page prove auth + isolation end to end.
   `daily_analysis_limit` default 50, active), `company_members` (user ↔ company, role owner/staff;
   **one company per user**), `platform_admins`, `products` (company, name, type
   hardwood/engineered/laminate/lvp/tile/carpet/other, size_label, sqft_per_box?, prices > 0, image,
-  active, sort_order), `quote_requests` (status new/contacted/closed, **photos_status**
+  active, sort_order), `quote_requests` (status new/contacted/closed, `room_count` (generated), **photos_status**
   none/uploading/complete/incomplete, contact (≥ 1 method, DB check), message, rooms/product/totals
   JSON snapshots, `submission_id` unique for idempotency, consent timestamp required with photos,
   photos_delete_after), `quote_photos` (quote, room index, position, storage path, deleted_at; company
@@ -352,6 +352,52 @@ and a placeholder `/company` page prove auth + isolation end to end.
   uses its own rate-limit bucket prefix so tests never use up the real daily limits; fake analyzer.
 - **Supabase free projects pause after a week of inactivity: wake the project before demos.**
 
+## Company dashboard (Phase 6b, 2026-11-29)
+Design principle (client): simple, clean, uncluttered; plain language, no jargon ("Hide from
+customers", not "inactive"); laptop for the catalog, phone for quotes. ≥ 44px tap targets.
+- **Routes** (`src/app/company/`, layout = header with company name + logo, logout, nav tabs with a
+  New-quotes badge): `/company/quotes` (list + status filter) → `/company/quotes/[id]`;
+  `/company/flooring` → `new` / `[id]`; `/company/settings`; `/company/link`. `/company` redirects to
+  Quotes; login goes straight to `/company/quotes`. Public placeholder `/c/[slug]` ("coming soon" with
+  name + logo; phase 6c replaces it).
+- **All reads and writes use the logged-in user's session (RLS)**, never the secret key:
+  `src/lib/dashboard/data.ts` functions take the user's Supabase client; server actions
+  (`src/app/company/actions.ts`) re-validate every input with the same Zod rules as the forms
+  (`src/lib/dashboard/forms.ts`, mirroring the DB constraints) and call `refresh()`. Only `/c/[slug]`
+  reads via the server-side repo (customers have no table access). `getDashboard()`
+  (`src/lib/dashboard/session.ts`) = per-request session + membership (React `cache`, `connection()`).
+- **Flooring:** add/edit form with errors next to fields and an unsaved-changes guard
+  (`useUnsavedGuard`: beforeunload + captured link clicks). Prices: dollars and cents only (never
+  rounded silently). Reorder with up/down (renumbers 0..n-1 on each move; a delete can leave a gap,
+  which the next move closes); one-tap hide/show; delete behind a confirmation ("quotes you already
+  received keep their saved prices": quotes store snapshots). Owners and staff manage products; only
+  owners edit company settings (staff see them read-only). Waste is entered as a percentage.
+- **Image storage rules** (product images, logos): resized in the browser to ≤ 1200px, JPEG (WebP for
+  logos with transparency), ≤ 5MB (the bucket also enforces 5MB + JPEG/PNG/WebP), uploaded **directly
+  from the browser with the user's session** to `public-assets/<company_id>/products|logo/<random>.<ext>`
+  (storage RLS: own folder only; random names so a replaced image is never served stale). The server
+  refuses image paths outside the company's folder. When an image is replaced or its product deleted,
+  the old file is removed (best effort, after the row is saved); a failed save discards the upload.
+- **Quotes:** list shows customer, date, rooms (`room_count`, a generated column), total sq ft, flooring,
+  total, status badge, photo status ("3 photos", "Some photos missing", "Photos deleted"). Detail: tap to
+  call/email, rooms with measured/estimated badges and closets/built-ins, the flooring + prices as
+  saved, all totals, photo deletion date, photos via **10-minute signed URLs created with the user's
+  session**. Status (New/Contacted/Closed, both ways) is the only editable field; opening a quote
+  doesn't change it. The badge counts New quotes.
+- **Customer link:** URL from `NEXT_PUBLIC_SITE_URL` (set at deployment) or the current origin; copy
+  (clipboard with a fallback for plain-http LAN pages), open, QR code (`qrcode`, PNG download).
+- **Account:** change password (current password verified first; ≥ 10 characters).
+- **Not found inside `<Suspense>`:** once a page streams, `notFound()` renders the not-found UI with a
+  `noindex` tag but the HTTP status stays 200 (documented Next 16 behaviour).
+- **Sample quotes** (`src/lib/quote/sample-quotes.ts`, written by `npm run seed:demo`): 4 clearly
+  fictional quotes ("Sample: …" names, @example.com, 555 numbers) priced by the real pricing code from
+  the demo catalog: New/Contacted/Closed, 1–3 rooms, measured and AI-estimated rooms, one "some photos
+  missing". Photos are bundled illustrations (`scripts/admin/sample-photos/`, never real homes). Marked
+  by fixed `submission_id`s (`SAMPLE_SUBMISSION_IDS`); each seed run deletes them (with their photo
+  files) and recreates them. The demo catalog lives in `DEMO_PRODUCTS`.
+- **Deferred:** email notifications for new quotes, a forgot-password flow, a platform admin panel,
+  company-specific branding colours in the dashboard, deleting quotes.
+
 ## Phases
 1. Scaffold + manual calculator + unit tests ✅
 2. API route: room photos → Claude vision → validated JSON (dimensions, confidence, scale reference) ✅
@@ -360,8 +406,9 @@ and a placeholder `/company` page prove auth + isolation end to end.
    run on 1 room; v3 is now the default). Next: 5–10 more test rooms measured with the protocol above.
 5. Product UI: project → rooms flow, guided photo checklist, closets editor, demo, print ✅
 6. Platform: **6a backend foundation ✅** (Supabase schema/RLS/storage, auth, customer API routes, rate
-   limits, scripts, tests). **6b company dashboard ← NEXT** (catalog + prices, quote requests, signed
-   photo URLs, settings). 6c customer UI on `/c/<slug>` (rooms, analyze, options, submit).
+   limits, scripts, tests). **6b company dashboard ✅** (quotes inbox, flooring catalog, settings,
+   customer link + QR, sample quotes). **6c customer UI on `/c/<slug>` ← NEXT** (rooms, analyze,
+   options, submit).
 7. Deployment (hosting, verify client IP header, schedule photo cleanup, production Supabase project)
 
 ## Layout
@@ -374,7 +421,12 @@ and a placeholder `/company` page prove auth + isolation end to end.
 - `src/lib/quote/` — `schema.ts` (Zod for products, companies, submissions), `pricing.ts`
 - `src/lib/rate-limit/` — `limits.ts` (pure), `consume.ts` (Postgres RPC)
 - `src/app/api/c/[slug]/…` — catalog, analyze, quotes, quotes/[id]/photos; `src/app/api/admin/cleanup-photos`;
-  `src/app/login`, `src/app/company` (placeholder)
+  `src/app/login`, `src/app/company/` (dashboard + `actions.ts`), `src/app/c/[slug]` (placeholder)
+- `src/lib/dashboard/` — `data.ts` (session-client data layer), `forms.ts`, `display.ts`, `images.ts`,
+  `qr.ts`, `links.ts`, `session.ts`; `src/components/dashboard/` (forms, nav, image field, link panel)
+- `src/lib/storage-buckets.ts` — bucket names + `publicAssetUrl` (safe anywhere);
+  `src/lib/supabase/browser.ts` — browser client (publishable key + session) for image uploads
+- `src/lib/quote/sample-quotes.ts` — demo catalog + sample quotes; `scripts/admin/sample-photos/`
 - `scripts/admin/` — create-company, create-user, grant-admin, seed-demo, cleanup-photos
 - `src/lib/catalog.ts` — loads + Zod-validates config
 - `src/lib/calc/` — pure functions: `units.ts`, `range.ts`, `area.ts`, `flooring.ts`, `cost.ts`, `estimate.ts`
